@@ -13,7 +13,7 @@ struct SetupView: View {
     private let isRedo: Bool
 
     enum Step: Int, CaseIterable { case race, health, you, plan, mix, reminders, ready }
-    enum HealthState: Equatable { case open, asking, found(Baseline), nothing }
+    enum HealthState: Equatable { case open, asking, noPrompt, found(Baseline), nothing }
 
     init(replacing settings: PlanSettings? = nil) {
         isRedo = settings != nil
@@ -50,12 +50,23 @@ struct SetupView: View {
             .background(Theme.page)
             .foregroundStyle(Theme.ink)
             .safeAreaInset(edge: .bottom) {
-                Button(nextLabel, action: next)
-                    .buttonStyle(.main)
-                    .disabled(plan.isTooSoon)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Theme.page)
+                VStack(spacing: 4) {
+                    if step == .health, canConnect {
+                        Button(health == .noPrompt ? "Try again" : "Connect Apple Health", action: connect)
+                            .buttonStyle(.main)
+                            .disabled(health == .asking)
+                        Button("Skip for now", action: next)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    } else {
+                        Button(step == .ready ? "Start training" : "Continue", action: next)
+                            .buttonStyle(.main)
+                            .disabled(plan.isTooSoon)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(Theme.page)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -76,11 +87,24 @@ struct SetupView: View {
         .onAppear { draft.restart(today: model.today) }
     }
 
-    private var nextLabel: String {
-        switch step {
-        case .ready: "Start training"
-        case .health where health == .open: "Skip for now"
-        default: "Continue"
+    /// Connecting is the main button until there is an answer, so that nobody passes it by without noticing.
+    private var canConnect: Bool {
+        switch health {
+        case .open, .asking, .noPrompt: Health.isAvailable
+        case .found, .nothing: false
+        }
+    }
+
+    private func connect() {
+        health = .asking
+        Task {
+            switch await model.connectHealth() {
+            case .noPrompt: health = .noPrompt
+            case let .answered(baseline?):
+                use(baseline)
+                health = .found(baseline)
+            case .answered(nil): health = .nothing
+            }
         }
     }
 
@@ -159,16 +183,9 @@ struct SetupView: View {
         .card()
         switch health {
         case .open, .asking:
-            Button("Connect Apple Health") {
-                health = .asking
-                Task {
-                    let found = await model.connectHealth()
-                    if let found { use(found) }
-                    health = found.map(HealthState.found) ?? .nothing
-                }
-            }
-            .buttonStyle(.side)
-            .disabled(health == .asking || !Health.isAvailable)
+            if !Health.isAvailable { Text("Apple Health isn’t available on this device.").font(.subheadline).note() }
+        case .noPrompt:
+            NoHealthPrompt()
         case let .found(baseline):
             VStack(alignment: .leading, spacing: 4) {
                 Text("Found in the last 8 weeks").font(.footnote).foregroundStyle(Theme.faint)
@@ -179,7 +196,7 @@ struct SetupView: View {
             .font(.callout.weight(.medium))
             .card()
         case .nothing:
-            Text("I found no runs from the last 8 weeks. That is fine: enter your numbers on the next page.").font(.subheadline).note()
+            Text("I found no runs from the last 8 weeks. If you did run, check what this app may read in the Settings app, under Privacy & Security, Health. Otherwise, enter your numbers on the next page.").font(.subheadline).note()
         }
     }
 
