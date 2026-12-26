@@ -1,0 +1,258 @@
+import Foundation
+
+public enum Phase: String, CaseIterable, Sendable {
+    case base = "Base", build = "Build", peak = "Peak", taper = "Taper"
+    public var focus: String {
+        switch self {
+        case .base: "Easy distance, hills, learn the lifts"
+        case .build: "Intervals, goal pace, heavy strength"
+        case .peak: "Longest runs, strength just ticks over"
+        case .taper: "Less running, same rhythm, then race"
+        }
+    }
+}
+
+/// The whole road to race day, worked out from the settings. The same settings always give the same plan.
+public struct TrainingPlan: Sendable {
+    public let settings: PlanSettings
+    /// Weeks the person asked to be lighter.
+    public let easierWeeks: Set<Int>
+    public let format: Formatter
+
+    /// Weeks from the first possible Monday to the race, before the plan's own limit.
+    public let available: Int
+    public let weekCount: Int
+    public let start: Day
+    /// Weeks before the taper.
+    let buildUp: Int
+    public let phaseLengths: [(phase: Phase, weeks: Int)]
+    private let top: Double
+
+    public init(_ settings: PlanSettings, easierWeeks: Set<Int> = []) {
+        self.settings = settings
+        self.easierWeeks = easierWeeks
+        format = Formatter(settings.unit)
+        let full = settings.distance == .full
+        available = (settings.raceDay.monday - settings.firstMonday) / 7 + 1
+        weekCount = max(4, min(full ? 20 : 14, available))
+        start = settings.raceDay.monday - (weekCount - 1) * 7
+        let taper = full ? 3 : 2
+        buildUp = max(1, weekCount - taper)
+        let base = max(1, Int((Double(buildUp) * 0.35).rounded()))
+        let build = Int((Double(buildUp - base) * 0.62).rounded())
+        phaseLengths = [(.base, base), (.build, build), (.peak, buildUp - base - build), (.taper, taper)].filter { $0.1 > 0 }
+        top = max(settings.plan.ceiling(settings.distance), settings.weeklyKm)
+    }
+
+    public var isTooSoon: Bool { available < 4 }
+    public var isShort: Bool { available < (settings.distance == .full ? 14 : 8) }
+    public var raceDay: Day { settings.raceDay }
+
+    // MARK: Weeks
+
+    /// The week a day belongs to. Below 0 before the plan starts, and `weekCount` or more after the race week.
+    public func week(of day: Day) -> Int { Int((Double(day - start) / 7).rounded(.down)) }
+    public func day(week: Int, weekday: Int) -> Day { start + week * 7 + weekday }
+    public func monday(of week: Int) -> Day { start + week * 7 }
+
+    public func phase(_ week: Int) -> Phase {
+        var end = 0
+        for (phase, weeks) in phaseLengths {
+            end += weeks
+            if week < end { return phase }
+        }
+        return .taper
+    }
+
+    public func isRecoveryWeek(_ week: Int) -> Bool { week < buildUp - 1 && (week + 1) % 4 == 0 }
+
+    public func focus(_ week: Int) -> String {
+        if week == weekCount - 1 { return "Race week. Stay fresh." }
+        if easierWeeks.contains(week) { return "Eased off at your request" }
+        if isRecoveryWeek(week) { return "Recovery week, about a fifth lighter" }
+        return switch phase(week) {
+        case .base: "Easy distance and hills"
+        case .build: "Intervals and goal pace"
+        case .peak: "The longest runs"
+        case .taper: "Freshen up"
+        }
+    }
+
+    /// The running distance a week aims for, in km. Race week has its own runs.
+    func volume(_ week: Int) -> Double {
+        func steady(_ week: Int) -> Double {
+            let climb = buildUp > 1 ? Double(week) / Double(buildUp - 1) : 1
+            let growth = settings.injury == .none ? 1.08 : 1.06
+            return min(settings.weeklyKm + (top - settings.weeklyKm) * climb, settings.weeklyKm * pow(growth, Double(week)))
+        }
+        var km = if week < buildUp {
+            steady(week) * (isRecoveryWeek(week) ? 0.8 : 1)
+        } else if settings.distance == .full {
+            steady(buildUp - 1) * (week == buildUp ? 0.7 : 0.5)
+        } else {
+            steady(buildUp - 1) * 0.6
+        }
+        if easierWeeks.contains(week) { km *= 0.7 } else if easierWeeks.contains(week - 1), week < buildUp { km *= 0.88 }
+        return km
+    }
+
+    public func km(_ week: Int) -> Double {
+        self.week(week).joined().reduce(0) { $0 + ($1.km ?? 0) }
+    }
+
+    public func pace(on day: Day) -> Pace { Pace(settings.effort(on: day), for: settings.distance) }
+
+    // MARK: The typical week
+
+    /// What falls on each day, Monday first, before anything about a certain week.
+    public func slots(_ mix: Mix) -> [[Role]] {
+        // Written for a long run on Sunday and shifted when it's on Saturday.
+        func shift(_ day: Int) -> Int { (day + settings.longRunDay + 1) % 7 }
+        let runs: [(Role, Int)], lifting: [Int]
+        switch settings.plan.runsPerWeek {
+        case 3: (runs, lifting) = ([(.quality, 1), (.easy, 3)], [2, 4, 1])
+        case 4: (runs, lifting) = ([(.quality, 1), (.easy, 2), (.goalPace, 4)], [4, 2, 1])
+        default: (runs, lifting) = ([(.quality, 1), (.easy, 2), (.goalPace, 3), (.recovery, 5)], [3, 1, 4])
+        }
+        let strength = Array(lifting.prefix(mix.strength))
+        // Core goes on days without strength first.
+        let coreDays = [1, 3, 4, 0, 5, 2]
+        let core = (coreDays.filter { !strength.contains($0) } + coreDays.filter(strength.contains)).prefix(mix.core)
+        let yoga = [0, 5, 3, 2, 1, 4, 6].prefix(mix.yoga)
+
+        var days = [[Role]](repeating: [], count: 7)
+        for (role, day) in runs + [(.long, 6)] { days[shift(day)].append(role) }
+        for day in strength { days[shift(day)].append(.strength) }
+        for day in core { days[shift(day)].append(.core) }
+        for day in yoga { days[shift(day)].append(.yoga) }
+        return days
+    }
+
+    /// What Tempo says about a mix.
+    public func advice(_ mix: Mix) -> String {
+        let free = slots(mix).filter(\.isEmpty).count
+        if free == 0 { return "That leaves no full rest day. It is your call, but I would drop one core or yoga session." }
+        if mix.strength == 3 { return "Three strength sessions is the most that fits around your key runs. Keep one of them light." }
+        if mix.strength == 0 { return "That works. If you find the time later, one strength session a week would help your running most." }
+        return "That fits. You keep " + (free == 1 ? "one full rest day" : "\(free) full rest days") + " and fresh legs for your key runs."
+    }
+
+    public func days(of role: Role, in mix: Mix) -> [Int] {
+        slots(mix).indices.filter { slots(mix)[$0].contains(role) }
+    }
+
+    // MARK: Sessions
+
+    /// The seven days of a week as planned, before how the person feels.
+    public func week(_ week: Int) -> [[Session]] {
+        guard week >= 0, week < weekCount else { return [[Session]](repeating: [], count: 7) }
+        return (0 ..< 7).map { sessions(week: week, weekday: $0) }
+    }
+
+    public func sessions(on day: Day) -> [Session] {
+        let week = week(of: day)
+        guard week >= 0, week < weekCount else { return [] }
+        return sessions(week: week, weekday: day.weekday)
+    }
+
+    private func sessions(week: Int, weekday: Int) -> [Session] {
+        let day = day(week: week, weekday: weekday)
+        let make = SessionMaker(plan: self, week: week, day: day)
+        if week == weekCount - 1 { return raceWeek(make) }
+        let planned = slots(settings.mix(on: day))[weekday].compactMap(make.session)
+        return beforeRace(planned, make)
+    }
+
+    private func raceWeek(_ make: SessionMaker) -> [Session] {
+        switch raceDay - make.day {
+        case 0: [make.race()]
+        case 1: [make.yoga(1)]
+        case 3: [make.easyRun(.easy, km: 4, title: "Easy run with 4 short strides")]
+        case 5: [make.easyRun(.easy, km: 6, title: "Easy run with 4 short strides")]
+        default: []
+        }
+    }
+
+    /// A race early in its week reaches into the week before, so that nobody lifts or runs long just ahead of it.
+    private func beforeRace(_ sessions: [Session], _ make: SessionMaker) -> [Session] {
+        let left = raceDay - make.day
+        guard left <= 6 else { return sessions }
+        if left == 1 { return [make.yoga(1)] }
+        return sessions.compactMap { session in
+            guard let km = session.km else { return session.role == .strength ? nil : session }
+            return make.easyRun(session.role, km: min(km, left <= 3 ? 4 : 8), title: "Easy run")
+        }
+    }
+
+    // MARK: How the person feels
+
+    public func adjusted(_ sessions: [Session], for feeling: Feeling) -> [Session] {
+        guard let first = sessions.first else { return [] }
+        let make = SessionMaker(plan: self, week: week(of: first.day), day: first.day)
+        switch feeling {
+        case .good: return sessions
+        case .pain: return [make.gentle()]
+        case .ache, .tired, .short: break
+        }
+        return sessions.map { session in
+            if session.isRace { return session }
+            if let km = session.km {
+                return switch feeling {
+                case .ache: make.easyRun(session.role, km: max(3, (km * 0.6).rounded()), title: "Easy run, flat route")
+                case .short: make.easyRun(session.role, km: min(km, 4), title: "Short easy run")
+                default: make.easyRun(session.role, km: max(3, (km * 0.7).rounded()), title: session.role == .long ? "Shorter long run" : "Easy run")
+                }
+            }
+            var changed = session
+            switch feeling {
+            case .ache where !session.exercises.isEmpty:
+                changed.activity = .yoga
+                changed.title = "Gentle mobility"
+                changed.minutes = 10
+                changed.exercises = []
+                changed.steps = [Step("Pain-free movement", "10 min")]
+                changed.why = "Moving gently keeps you loose without loading what aches."
+                changed.guide = .gentle
+            case .short:
+                if !session.exercises.isEmpty {
+                    changed.title += ", short"
+                    changed.exercises = Array(session.exercises.prefix(2))
+                }
+                changed.minutes = min(10, session.minutes)
+            case .tired where !session.exercises.isEmpty:
+                changed.title += ", lighter"
+                changed.minutes = Int((Double(session.minutes) * 0.6).rounded())
+                changed.exercises = session.exercises.map {
+                    Exercise(name: $0.name, cue: "Stay well short of hard", sets: max(1, $0.sets - 1), amount: $0.amount)
+                }
+            default: break
+            }
+            return changed
+        }
+    }
+}
+
+// MARK: Explaining the plan
+
+extension TrainingPlan {
+    public var reasons: [(title: String, text: String)] {
+        let mix = settings.latestMix
+        return [
+            ("Starts at \(format.distance(settings.weeklyKm, whole: true)) a week", "That is about what you run now, so week one will feel familiar."),
+            settings.injury == .none
+                ? ("Grows by about 8% a week", "With an easier week every fourth, so your body keeps up.")
+                : ("Grows more slowly, about 6% a week", "Because of your \(settings.injury.history) history. I have also added one exercise for it to each strength session."),
+            mix.strength > 0
+                ? ("Strength on " + Formatter.list(days(of: .strength, in: mix).map { Day.names[$0] }), "Never the day before a key run, so you start those fresh.")
+                : ("No strength for now", "You can add it at any time. I would suggest at least one session a week."),
+        ]
+    }
+
+    public var phaseRows: [(weeks: String, text: String)] {
+        var first = 1
+        return phaseLengths.map { phase, weeks in
+            defer { first += weeks }
+            return (weeks > 1 ? "Weeks \(first)–\(first + weeks - 1)" : "Week \(first)", "\(phase.rawValue). \(phase.focus)")
+        }
+    }
+}

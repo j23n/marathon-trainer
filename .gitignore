@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+DerivedData/
+/build/
+xcuserdata/
+*.xcodeproj/
+.DS_Store
+Signing.xcconfig
+App/Config/Local.xcconfig
