@@ -5,13 +5,15 @@ import TrainerCore
 import WorkoutKit
 
 /// Puts runs into Apple's Workout app on the Watch. Only runs go there.
+///
+/// `WorkoutScheduler` isn't sendable and its calls leave the caller's actor, so what uses it is `@concurrent`.
 nonisolated struct WatchRuns: Sendable {
     enum Access: Sendable { case unsupported, declined, ready }
 
     static var isSupported: Bool { WorkoutScheduler.isSupported }
 
     /// Asks the first time.
-    func access() async -> Access {
+    @concurrent func access() async -> Access {
         guard Self.isSupported else { return .unsupported }
         let scheduler = WorkoutScheduler.shared
         var state = await scheduler.authorizationState
@@ -21,7 +23,7 @@ nonisolated struct WatchRuns: Sendable {
 
     /// Makes the Watch hold exactly these runs, and returns which session each belongs to.
     /// - Parameter minutes: when a run shows as due, in minutes after midnight.
-    func update(_ runs: [Session], minutes: Int) async -> [UUID: String] {
+    @concurrent func update(_ runs: [Session], minutes: Int) async -> [UUID: String] {
         guard Self.isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return [:] }
         let scheduler = WorkoutScheduler.shared
         var wanted: [UUID: (plan: WorkoutPlan, day: Day)] = [:], sessions: [UUID: String] = [:]
