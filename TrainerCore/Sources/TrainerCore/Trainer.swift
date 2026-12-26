@@ -205,13 +205,15 @@ public struct Trainer: Sendable {
 
     /// Gives runs that were ticked by hand the recording that arrived later.
     public mutating func attach() {
-        let used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
-        for (id, completion) in log.completions where completion.workoutID == nil && completion.savedID == nil {
+        var used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
+        for (id, completion) in log.completions.sorted(by: { $0.key < $1.key }) where completion.workoutID == nil && completion.savedID == nil {
             let match = log.workouts.values.first {
                 !used.contains($0.id) && $0.activity == completion.activity && $0.day == completion.day
                     && ($0.activity != .run || ($0.km ?? 0) >= (completion.km ?? 0) * 0.5)
             }
-            if let match { log.completions[id]?.workoutID = match.id }
+            guard let match else { continue }
+            log.completions[id]?.workoutID = match.id
+            used.insert(match.id)
         }
     }
 }
