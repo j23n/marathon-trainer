@@ -39,6 +39,15 @@ struct ReminderEditor: View {
     private var time: String { String(format: "%02d:%02d", settings.morning / 60, settings.morning % 60) }
 }
 
+/// What to do when iOS didn't show its page for Apple Health.
+struct NoHealthPrompt: View {
+    var body: some View {
+        Text("Your iPhone didn’t show the page where you allow access. Try again. If it stays away, open the Settings app, then Privacy & Security, Health, choose this app and turn on what it may read.")
+            .font(.subheadline)
+            .note()
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -46,6 +55,7 @@ struct SettingsView: View {
     @State private var replans = false
     @State private var newEffort: Effort?
     @State private var isBusy = false
+    @State private var hadNoPrompt = false
 
     var body: some View {
         if let trainer = model.trainer {
@@ -108,18 +118,19 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func health(_ trainer: Trainer) -> some View {
-        if model.hasAskedHealth {
+        if model.hasAnsweredHealth {
             SwitchRow(title: "Save sessions to Apple Health", detail: "Strength, core and yoga you finish here, at their planned length", isOn: binding(\.saveToHealth, trainer))
             Text("You choose what this app may read in the Health app, under your profile, Apps.").font(.footnote).foregroundStyle(Theme.faint)
         } else {
             Button("Connect Apple Health") {
                 isBusy = true
                 Task {
-                    _ = await model.connectHealth()
+                    hadNoPrompt = await model.connectHealth() == .noPrompt
                     isBusy = false
                 }
             }
             .buttonStyle(.side).disabled(isBusy || !Health.isAvailable)
+            if hadNoPrompt { NoHealthPrompt() }
             Text("Finished runs then tick themselves off, and Today shows your sleep and resting pulse.").font(.footnote).foregroundStyle(Theme.faint)
         }
     }

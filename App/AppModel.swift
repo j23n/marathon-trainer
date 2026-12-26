@@ -12,6 +12,8 @@ final class AppModel {
     private(set) var body: BodyReport?
     private(set) var watchAccess: WatchRuns.Access?
     private(set) var remindersDeclined = false
+    /// Whether the person has answered what this app may read and save in Apple Health.
+    private(set) var hasAnsweredHealth: Bool
     /// The day on screen in Today.
     var shownDay: Day
     var tab = Tab.today
@@ -35,6 +37,7 @@ final class AppModel {
         self.defaults = defaults
         self.isConnected = isConnected
         self.clock = clock
+        hasAnsweredHealth = defaults.bool(forKey: Self.healthKey)
         shownDay = Day(clock())
         if let saved = storage.load() { trainer = Trainer(saved.settings, log: saved.log, today: today) }
         if let trainer, today < trainer.plan.start { shownDay = trainer.plan.start }
@@ -102,7 +105,7 @@ final class AppModel {
 
     func finish(_ session: Session) {
         change { _, log in log.completions[session.id] = Completion(session) }
-        guard isConnected, let trainer, trainer.settings.saveToHealth, hasAskedHealth, session.day == today, session.activity != .run else { return }
+        guard isConnected, let trainer, trainer.settings.saveToHealth, hasAnsweredHealth, session.day == today, session.activity != .run else { return }
         Task {
             guard let saved = await health.save(session, end: now) else { return }
             if self.trainer?.log.completions[session.id] != nil {
@@ -143,22 +146,33 @@ final class AppModel {
 
     // MARK: Apple Health
 
-    var hasAskedHealth: Bool { defaults.bool(forKey: "askedHealth") }
+    enum HealthAnswer: Equatable {
+        /// iOS never showed its page, so nobody could answer.
+        case noPrompt
+        /// Where the person's running stands. It is empty without runs and without permission alike.
+        case answered(Baseline?)
+    }
+
+    private static let healthKey = "askedHealth"
+
+    private func rememberHealthAnswer() {
+        hasAnsweredHealth = true
+        defaults.set(true, forKey: Self.healthKey)
+        start()
+    }
 
     #if DEBUG && targetEnvironment(simulator)
     /// Puts a run into Health for checks in the simulator.
     func addSampleRun() async { await health.addSampleRun(end: now) }
     #endif
 
-    /// Asks for access and returns where the person's running stands.
-    func connectHealth() async -> Baseline? {
-        guard Health.isAvailable else { return nil }
-        await health.ask()
-        defaults.set(true, forKey: "askedHealth")
-        start()
+    /// Asks for access and reads where the person's running stands.
+    func connectHealth() async -> HealthAnswer {
+        guard Health.isAvailable, await health.ask() else { return .noPrompt }
+        rememberHealthAnswer()
         let baseline = Baseline(await health.workouts(from: today - 56) ?? [], today: today)
         await refresh()
-        return baseline
+        return .answered(baseline)
     }
 
     func pulse(during workout: UUID) async -> [(minute: Double, beats: Double)] {
@@ -170,7 +184,7 @@ final class AppModel {
 
     /// Listens for new workouts, also while the app is closed.
     func start() {
-        guard isConnected, Health.isAvailable, hasAskedHealth, !isListening else { return }
+        guard isConnected, Health.isAvailable, hasAnsweredHealth, !isListening else { return }
         isListening = true
         health.watch { [weak self] in await self?.refresh() }
     }
@@ -185,7 +199,9 @@ final class AppModel {
             trainer = Trainer(current.settings, log: current.log, today: today)
         }
         guard isConnected else { return }
-        if hasAskedHealth, let plan = trainer?.plan {
+        // Access can also be given in Settings, without the button in this app.
+        if !hasAnsweredHealth, Health.isAvailable, await health.isAnswered() { rememberHealthAnswer() }
+        if hasAnsweredHealth, let plan = trainer?.plan {
             let from = min(plan.start, today - 7)
             let found = await health.workouts(from: from, sessions: trainer?.log.watchRuns ?? [:])
             // An empty answer can also mean that access was taken away, which is no reason to forget anything.

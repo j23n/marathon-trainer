@@ -54,6 +54,23 @@ struct AppModelTests {
     }
 }
 
+struct HealthAccessTests {
+    private struct Failure: Error {}
+
+    /// iOS can finish a request without an error and without having shown anything.
+    @Test func aRequestWithoutAPromptIsNoAnswer() async {
+        #expect(await Health.ask({}, isAnswered: { false }) == false)
+    }
+
+    @Test func aFailedRequestIsNoAnswer() async {
+        #expect(await Health.ask({ throw Failure() }, isAnswered: { false }) == false)
+    }
+
+    @Test func anAnswerCounts() async {
+        #expect(await Health.ask({}, isAnswered: { true }))
+    }
+}
+
 struct StorageTests {
     @Test func anUnreadableFileIsSetAside() throws {
         let storage = try Place().storage

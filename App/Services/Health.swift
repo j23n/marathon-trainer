@@ -19,11 +19,34 @@ nonisolated struct Health: Sendable {
     ]
     private static let writes: Set<HKSampleType> = [.workoutType()]
 
-    func ask() async {
-        do {
+    /// Asks for access, and returns whether the person has answered, now or earlier. It is `false` when iOS never showed its page.
+    func ask() async -> Bool {
+        await Self.ask {
             try await store.requestAuthorization(toShare: Self.writes, read: Self.reads)
+        } isAnswered: {
+            await isAnswered()
+        }
+    }
+
+    /// iOS can finish a request without an error and without showing its page, so only the status afterwards counts.
+    static func ask(_ request: () async throws -> Void, isAnswered: () async -> Bool) async -> Bool {
+        do {
+            try await request()
         } catch {
-            Self.log.error("Asking for access failed: \(error)")
+            log.error("Asking for access failed: \(error)")
+        }
+        let answered = await isAnswered()
+        if !answered { log.error("Asking for access ended without an answer") }
+        return answered
+    }
+
+    /// Whether iOS has nothing left to ask, because the person chose what to allow on its page or in Settings.
+    func isAnswered() async -> Bool {
+        do {
+            return try await store.statusForAuthorizationRequest(toShare: Self.writes, read: Self.reads) == .unnecessary
+        } catch {
+            Self.log.error("Reading the state of access failed: \(error)")
+            return false
         }
     }
 
