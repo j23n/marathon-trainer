@@ -1,7 +1,0 @@
-// The app's working title. It shows on the Home Screen and in reminders.
-TRAINER_NAME = Marathon Trainer
-PRODUCT_BUNDLE_IDENTIFIER = com.j23n.marathontrainer
-
-// Your own settings, such as DEVELOPMENT_TEAM. Git ignores both files.
-#include? "Local.xcconfig"
-#include? "../../Signing.xcconfig"

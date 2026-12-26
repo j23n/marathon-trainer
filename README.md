@@ -4,21 +4,21 @@ A personal trainer for a half marathon or marathon, for iPhone. It plans the run
 
 The name, and Tempo the hare, are working titles.
 
-## Run it
+## Build
 
-You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). The Xcode project is generated and not in git.
+After a fresh clone, and after every pull:
 
 ```bash
-xcodegen && open MarathonTrainer.xcodeproj
+git pull
+xcodegen
+open MarathonTrainer.xcodeproj
 ```
 
-To run it on your iPhone, put your team in `App/Config/Local.xcconfig`, which git ignores, then run `xcodegen` again:
+Then pick an iPhone next to the `MarathonTrainer` scheme, and run.
 
-```
-DEVELOPMENT_TEAM = YOURTEAMID
-```
+Once per Mac, install Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and put your Apple Developer team in your shell's profile: `export J23N_TEAM=ABCDE12345`. `xcodegen` writes it into `Signing.xcconfig`, which git ignores, when that file is missing. Don't pick a team in Xcode, because the next `xcodegen` replaces it.
 
-`make test` checks the training logic, and `make build` builds for the simulator.
+`make` is for tests and development. `make help` lists its commands, most of which come from [apple-ci](https://github.com/j23n/apple-ci).
 
 ## Where things are
 
@@ -27,6 +27,8 @@ DEVELOPMENT_TEAM = YOURTEAMID
 - `App/Services`: Apple Health, the Watch, reminders and the file on disk.
 - `App/Views`: the screens.
 - `App/Mascot.swift`: how to swap the animal and its name.
+- `AppTests`: the app's own tests.
+- `Config/Project.xcconfig`: the bundle ID and the app's name.
 
 ## Look at any day
 

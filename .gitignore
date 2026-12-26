@@ -1,9 +1,10 @@
+.DS_Store
 .build/
 .swiftpm/
 DerivedData/
-/build/
 xcuserdata/
+
+# The Xcode project is generated from project.yml (xcodegen).
 *.xcodeproj/
-.DS_Store
+# Your signing team, on this Mac only (apple-ci README, "Signing").
 Signing.xcconfig
-App/Config/Local.xcconfig

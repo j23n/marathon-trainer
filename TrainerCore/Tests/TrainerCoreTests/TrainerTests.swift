@@ -83,6 +83,17 @@ struct HealthTests {
         #expect(coach.doneKm(0) == 6.2)
     }
 
+    @Test func oneRecordingBelongsToOneSession() {
+        // An ache turns strength and core into yoga, so one day can hold several sessions of the same kind.
+        var coach = trainer(day: 1)
+        let yoga = coach.plan.week(0).joined().first { $0.activity == .yoga }!
+        coach.log.completions = ["0-1-s": Completion(yoga), "0-1-c": Completion(yoga)]
+        let workout = RecordedWorkout(id: UUID(), activity: .yoga, day: yoga.day, seconds: 1200)
+        coach.log.workouts = [workout.id: workout]
+        coach.attach()
+        #expect(coach.log.completions.values.compactMap(\.workoutID) == [workout.id])
+    }
+
     @Test func bodyReport() {
         var nights = [Day: Double](), pulses = [Day: Double]()
         for back in 1 ... 10 { nights[start - back] = 7; pulses[start - back] = 52 }

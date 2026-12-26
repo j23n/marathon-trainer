@@ -8,7 +8,7 @@ struct SetupView: View {
     @State private var draft: PlanSettings
     @State private var step = Step.race
     @State private var health = HealthState.open
-    @State private var watch = false
+    @State private var watch: Bool
     /// Set when a plan already exists, so the intake can be left without changing it.
     private let isRedo: Bool
 
@@ -22,6 +22,7 @@ struct SetupView: View {
         var made = settings ?? PlanSettings(raceDay: today.monday + 18 * 7 + 6, today: today)
         if settings != nil, made.raceDay < today + 28 { made.raceDay = today.monday + 18 * 7 + 6 }
         _draft = State(initialValue: made)
+        _watch = State(initialValue: made.sendRunsToWatch)
     }
 
     private var plan: TrainingPlan { TrainingPlan(draft) }

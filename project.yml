@@ -1,49 +1,52 @@
-# The Xcode project is generated from this file and not kept in git.
-# Run `xcodegen` after pulling or changing it.
+# Marathon Trainer: one iPhone app, the TrainerCore package with the training logic, and the app's
+# unit tests. XcodeGen writes MarathonTrainer.xcodeproj from this file, and git ignores the project.
 name: MarathonTrainer
+
 options:
+  bundleIdPrefix: com.j23n
+  # Your team, from J23N_TEAM, when Signing.xcconfig is missing (apple-ci README, "Signing").
+  preGenCommand: make --no-print-directory signing-default
   createIntermediateGroups: true
   deploymentTarget:
     iOS: "26.0"
+
+# Bundle ID, the app's name and the owner's team (from the gitignored Signing.xcconfig).
+configFiles:
+  Debug: Config/Project.xcconfig
+  Release: Config/Project.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1"
 
 packages:
   TrainerCore:
     path: TrainerCore
 
-configFiles:
-  Debug: App/Config/Shared.xcconfig
-  Release: App/Config/Shared.xcconfig
-
-settings:
-  base:
-    MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "1"
-    SWIFT_VERSION: "6.0"
-    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    SWIFT_APPROACHABLE_CONCURRENCY: YES
-
 targets:
   MarathonTrainer:
     type: application
     platform: iOS
-    sources:
-      - path: App
-        excludes: [Config]
-      - path: App/Config
-        buildPhase: none
+    sources: [App]
     dependencies:
       - package: TrainerCore
       - sdk: HealthKit.framework
       - sdk: WorkoutKit.framework
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: App/Config/App.entitlements
+        CODE_SIGN_ENTITLEMENTS: Config/MarathonTrainer.entitlements
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: $(TRAINER_NAME)
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         INFOPLIST_KEY_NSHealthShareUsageDescription: Your runs, heart rate and sleep set your starting point, tick finished sessions off and show how your body is doing. They stay on your iPhone.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Strength, core and yoga sessions you finish here are saved as workouts, so they count towards your rings.
@@ -53,13 +56,35 @@ targets:
         # The design is light. Tempo and the skies have no dark version yet.
         INFOPLIST_KEY_UIUserInterfaceStyle: Light
         TARGETED_DEVICE_FAMILY: "1"
+        # The build number script reads .git (apple-ci README, "Build numbers").
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    postBuildScripts:
+      - name: Build number
+        script: '"$SRCROOT/.apple-ci/build-number.sh"'
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        basedOnDependencyAnalysis: false
+
+  MarathonTrainerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: MarathonTrainer
+      - package: TrainerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MarathonTrainer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MarathonTrainer"
+        BUNDLE_LOADER: $(TEST_HOST)
 
 schemes:
   MarathonTrainer:
     build:
       targets:
         MarathonTrainer: all
-    run:
-      config: Debug
-    archive:
-      config: Release
+        MarathonTrainerTests: [test]
+    test:
+      targets:
+        - MarathonTrainerTests
