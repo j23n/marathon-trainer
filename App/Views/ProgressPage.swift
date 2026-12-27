@@ -20,7 +20,7 @@ struct ProgressPage: View {
 
     private func empty(_ trainer: Trainer) -> some View {
         VStack(spacing: 16) {
-            SkyHeader(mood: .wave, small: "Your progress", title: "Your first week is still ahead", text: "I will have something to show you after your first session.")
+            SkyHeader(mood: .wave, small: "Your progress", title: trainer.stage == .waiting ? "Your first week is still ahead" : "Your first week has begun", text: "I will have something to show you after your first session.")
             Text("Once you have trained, this shows how your finish estimate moves and whether running, strength and yoga stay in balance.")
                 .font(.subheadline).foregroundStyle(Theme.soft).card().padding(.horizontal, 20)
             CompletedTile(count: trainer.log.completions.count).padding(.horizontal, 20)

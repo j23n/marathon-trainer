@@ -121,6 +121,7 @@ struct PlanTests {
             #expect(Set((0 ... plan.steadyWeeks).map(plan.longKm)).count == 1)
             #expect(Set((0 ... plan.steadyWeeks).map(plan.volume)) == [25])
             #expect(plan.longKm(plan.steadyWeeks + 2) > plan.longKm(0))
+            #expect(plan.reasons[1].text == "a week after week \(40 - growing), with every fourth easier")
             let near = TrainingPlan(settings { $0.distance = distance; $0.raceDay = $0.firstDay + growing * 7 - 1 })
             for week in 0 ..< growing { #expect(plan.longKm(plan.steadyWeeks + week) == near.longKm(week)) }
             #expect(plan.sessions(on: plan.raceDay).first?.isRace == true)

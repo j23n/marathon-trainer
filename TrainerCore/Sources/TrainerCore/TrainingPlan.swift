@@ -349,7 +349,7 @@ extension TrainingPlan {
             Reason(badge: .easy, title: first, text: "a week to start, " + (first == now ? "same as now" : "close to your \(now) now")),
             isAmbitious ? Reason(badge: nil, title: "+" + longStepText, text: "at a time on your long run")
                 : growth < 1 ? Reason(badge: nil, title: "Steady", text: "distance, with every fourth week easier")
-                : Reason(badge: nil, title: "+\(growth)%", text: "a week, with every fourth easier"),
+                : Reason(badge: nil, title: "+\(growth)%", text: "a week" + (steadyWeeks > 1 ? " after week \(steadyWeeks)" : "") + ", with every fourth easier"),
             strength.isEmpty ? Reason(badge: .strength, title: "None", text: "for now, but you can add it at any time")
                 : Reason(badge: .strength, title: strength.joined(separator: ", "), text: "never right before a key run"),
         ]
