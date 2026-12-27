@@ -3,7 +3,7 @@ import Foundation
 import TrainerCore
 
 /// Made-up plans for pictures and checks. Launch with `-demo 57` to be on the 58th day of a plan, or `-setup`
-/// for an empty app. Nothing is read from or written to Health, the Watch or reminders.
+/// for an empty app. `-ran 60` makes every run 60% of its planned distance. Nothing is read from or written to Health, the Watch or reminders.
 enum Demo {
     static func model() -> AppModel? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -19,6 +19,8 @@ enum Demo {
         settings.name = "Alex"
         settings.setEffort(Effort(.tenK, seconds: 3120), from: nil)
         let today = start + offset
+        var share = 1.0
+        if let index = arguments.firstIndex(of: "-ran"), index + 1 < arguments.count, let percent = Double(arguments[index + 1]) { share = percent / 100 }
         var trainer = Trainer(settings, log: TrainingLog(), today: today)
         for day in 0 ..< max(0, offset) {
             for (place, session) in trainer.sessions(on: start + day).enumerated() {
@@ -26,7 +28,7 @@ enum Demo {
                 if session.activity == .strength || session.activity == .core, (day + place) % 3 == 0 { continue }
                 var done = Completion(session)
                 done.effort = min(10, max(1, done.aim + [0, 1, 0, -1][day % 4]))
-                if let km = session.km {
+                if let km = session.km.map({ $0 * share }) {
                     let pace = 372.0 - Double(day) * 0.35
                     let run = RecordedWorkout(id: UUID(), activity: .run, day: start + day, seconds: km * (session.role == .goalPace ? pace - 65 : pace), km: km + 0.1, averagePulse: 144, peakPulse: 171)
                     trainer.log.workouts[run.id] = run

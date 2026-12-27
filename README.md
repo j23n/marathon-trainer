@@ -1,6 +1,6 @@
 # Marathon Trainer
 
-A personal trainer for a half marathon or marathon, for iPhone. It plans the runs, strength, core and yoga up to race day, adjusts to how you feel, reads finished workouts from Apple Health, sends runs to Apple's Workout app on the Watch, and reminds you each day.
+A personal trainer for a half marathon or marathon, for iPhone. It plans the runs, strength, core and yoga up to race day, adjusts to how you feel and how much you really run, reads finished workouts from Apple Health, sends runs to Apple's Workout app on the Watch, and reminds you each day.
 
 The name, and Tempo the hare, are working titles.
 
@@ -35,7 +35,7 @@ Once per Mac, install Xcode 26 or later and [XcodeGen](https://github.com/yonask
 
 Debug builds take launch arguments. They use a made-up plan and touch no Health, Watch or reminders.
 
-- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab.
+- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab. Add `-ran 60` to have run only 60% of each planned distance.
 - `-demo -1`: the day before a plan starts, to bring its first sessions forward.
 - `-setup`: the empty app.
 
