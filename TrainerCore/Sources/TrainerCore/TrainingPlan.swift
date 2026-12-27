@@ -29,10 +29,17 @@ public struct TrainingPlan: Sendable {
     let paceSteps: [PaceStep]
     public let format: Formatter
 
-    /// Weeks from the first possible Monday to the race, before the plan's own limit.
+    /// Whole weeks from the start to the race. The rest of the week the plan was made in doesn't count.
     public let available: Int
+    /// Every week with training, also when the first one is only a few days long.
     public let weekCount: Int
+    /// The first day with training. It can be in the middle of the first week.
     public let start: Day
+    /// The Monday of the first week, which the weeks are counted from.
+    private let firstMonday: Day
+    /// The weeks before the distances start to grow: the rest of the week the plan was made in, and what a far race
+    /// leaves over. They stay at the distance the person runs now.
+    public let steadyWeeks: Int
     /// Weeks before the taper.
     let buildUp: Int
     public let phaseLengths: [(phase: Phase, weeks: Int)]
@@ -67,23 +74,28 @@ public struct TrainingPlan: Sendable {
         self.paceSteps = paceSteps
         format = Formatter(settings.unit)
         let full = settings.distance == .full
-        available = (settings.raceDay.monday - settings.firstMonday) / 7 + 1
-        weekCount = max(4, min(full ? 20 : 14, available))
-        start = settings.raceDay.monday - (weekCount - 1) * 7
-        let taper = full ? 3 : 2
-        buildUp = max(1, weekCount - taper)
-        let base = max(1, Int((Double(buildUp) * 0.35).rounded()))
-        let build = Int((Double(buildUp - base) * 0.62).rounded())
-        phaseLengths = [(.base, base), (.build, build), (.peak, buildUp - base - build), (.taper, taper)].filter { $0.1 > 0 }
+        let raceWeek = settings.raceDay.monday, isCut = settings.firstDay.weekday > 0
+        available = (raceWeek - settings.firstDay.monday) / 7 + (isCut ? 0 : 1)
+        // A race that is too soon still gets four weeks to show, which then start before today.
+        let growing = max(4, min(full ? 20 : 14, available))
+        steadyWeeks = max(0, available - growing) + (isCut && available >= 4 ? 1 : 0)
+        weekCount = steadyWeeks + growing
+        firstMonday = raceWeek - (weekCount - 1) * 7
+        start = available >= 4 ? settings.firstDay : firstMonday
+        let taper = full ? 3 : 2, climbing = max(1, growing - taper)
+        buildUp = steadyWeeks + climbing
+        let base = max(1, Int((Double(climbing) * 0.35).rounded()))
+        let build = Int((Double(climbing - base) * 0.62).rounded())
+        phaseLengths = [(.base, steadyWeeks + base), (.build, build), (.peak, climbing - base - build), (.taper, taper)].filter { $0.1 > 0 }
 
         let share = switch settings.plan.runsPerWeek {
         case 3: full ? 0.56 : 0.5
         case 4: full ? 0.46 : 0.4
         default: full ? 0.38 : 0.34
         }
-        ramps = [ramp(first: 0, from: 0, weeklyKm: settings.weeklyKm, longKm: settings.weeklyKm * share, share: share)]
+        ramps = [ramp(first: 0, from: steadyWeeks, weeklyKm: settings.weeklyKm, longKm: settings.weeklyKm * share, share: share)]
         for (week, rebuild) in rebuilds.sorted(by: { $0.key < $1.key }) where week > 0 && week < buildUp {
-            ramps.append(ramp(first: week, from: week - 1, weeklyKm: rebuild.weeklyKm, longKm: rebuild.longKm, share: share))
+            ramps.append(ramp(first: week, from: max(week - 1, steadyWeeks), weeklyKm: rebuild.weeklyKm, longKm: rebuild.longKm, share: share))
         }
     }
 
@@ -110,9 +122,11 @@ public struct TrainingPlan: Sendable {
     // MARK: Weeks
 
     /// The week a day belongs to. Below 0 before the plan starts, and `weekCount` or more after the race week.
-    public func week(of day: Day) -> Int { Int((Double(day - start) / 7).rounded(.down)) }
-    public func day(week: Int, weekday: Int) -> Day { start + week * 7 + weekday }
-    public func monday(of week: Int) -> Day { start + week * 7 }
+    public func week(of day: Day) -> Int { Int((Double(day - firstMonday) / 7).rounded(.down)) }
+    public func day(week: Int, weekday: Int) -> Day { firstMonday + week * 7 + weekday }
+    public func monday(of week: Int) -> Day { firstMonday + week * 7 }
+    /// The first week with all its days. The one the plan was made in can be cut short.
+    public var firstWholeWeek: Int { start > firstMonday ? 1 : 0 }
 
     public func phase(_ week: Int) -> Phase {
         var end = 0
@@ -123,12 +137,13 @@ public struct TrainingPlan: Sendable {
         return .taper
     }
 
-    public func isRecoveryWeek(_ week: Int) -> Bool { week < buildUp - 1 && (week + 1) % 4 == 0 }
+    public func isRecoveryWeek(_ week: Int) -> Bool { week >= steadyWeeks && week < buildUp - 1 && (week - steadyWeeks + 1) % 4 == 0 }
 
     public func focus(_ week: Int) -> String {
         if week == weekCount - 1 { return "Race week. Stay fresh." }
         if easierWeeks.contains(week) { return "Eased off at your request" }
         if isRecoveryWeek(week) { return "Recovery week, about a fifth lighter" }
+        if week < steadyWeeks { return week < firstWholeWeek ? "The rest of this week" : "Steady, before the distance grows" }
         return switch phase(week) {
         case .base: "Easy distance and hills"
         case .build: "Intervals and goal pace"
@@ -145,7 +160,7 @@ public struct TrainingPlan: Sendable {
 
     /// The weekly distance a week has grown to, before anything makes it lighter.
     func fullVolume(_ week: Int) -> Double {
-        let ramp = ramp(week), week = min(week, buildUp - 1), weeks = Double(week - ramp.from)
+        let ramp = ramp(week), week = min(week, buildUp - 1), weeks = Double(max(0, week - ramp.from))
         let climb = weeks / Double(max(1, buildUp - 1 - ramp.from))
         return min(ramp.weeklyKm + (ramp.top - ramp.weeklyKm) * climb, ramp.weeklyKm * pow(1.08, weeks))
     }
@@ -238,6 +253,7 @@ public struct TrainingPlan: Sendable {
 
     private func sessions(week: Int, weekday: Int) -> [Session] {
         let day = day(week: week, weekday: weekday)
+        guard day >= start else { return [] }
         let make = SessionMaker(plan: self, week: week, day: day)
         if week == weekCount - 1 { return raceWeek(make) }
         let planned = slots(settings.mix(on: day))[weekday].compactMap(make.session)
@@ -327,8 +343,8 @@ extension TrainingPlan {
     public var reasons: [Reason] {
         let strength = days(of: .strength, in: settings.latestMix).map { Day.names[$0] }
         // Whole kilometers for every run can add up to a little more or less than now.
-        let first = format.distance(km(0), whole: true), now = format.distance(settings.weeklyKm, whole: true)
-        let growth = Int(((fullVolume(1) / fullVolume(0) - 1) * 100).rounded())
+        let first = format.distance(km(steadyWeeks), whole: true), now = format.distance(settings.weeklyKm, whole: true)
+        let growth = Int(((fullVolume(steadyWeeks + 1) / fullVolume(steadyWeeks) - 1) * 100).rounded())
         return [
             Reason(badge: .easy, title: first, text: "a week to start, " + (first == now ? "same as now" : "close to your \(now) now")),
             isAmbitious ? Reason(badge: nil, title: "+" + longStepText, text: "at a time on your long run")
@@ -348,14 +364,14 @@ extension TrainingPlan {
     public struct Warning: Hashable, Sendable {
         public let title: String
         public let text: String
-        /// The longest run of each week before race week, in km.
+        /// The longest run of each week from when they start to grow until race week, in km.
         public let longest: [Double]
     }
 
     /// `nil` when the plan builds up at a sensible rate.
     public var warning: Warning? {
         guard isAmbitious else { return nil }
-        let longest = (0 ..< weekCount - 1).map(longKm)
+        let longest = (steadyWeeks ..< weekCount - 1).map(longKm)
         // Even the fastest build-up can leave the longest run far from the race's distance.
         if peakLong < settings.distance.km * 0.55 {
             return Warning(title: "There are too few weeks", text: "Your longest run before the race is \(format.distance(peakLong, whole: true)), so plan on walk breaks. Racing on so little raises your risk of injury.", longest: longest)

@@ -345,6 +345,59 @@ struct RaceTests {
     }
 }
 
+/// A plan made on a Friday, with its long run on Sunday.
+struct CutWeekTests {
+    private let friday = start + 4
+    private func coach(day: Int, longRunDay: Int = 6, log: TrainingLog = TrainingLog()) -> Trainer {
+        var made = PlanSettings(raceDay: start + 118, today: friday)
+        made.longRunDay = longRunDay
+        return Trainer(made, log: log, today: friday + day)
+    }
+
+    @Test func daysBeforeItAreEmpty() {
+        let made = coach(day: 0)
+        #expect(made.week == 0 && made.stage == .training)
+        #expect((0 ..< 4).allSatisfy { made.sessions(on: start + $0).isEmpty })
+        #expect(made.verdict(on: start) == "Your plan started on Friday 1 January.")
+        #expect(!made.sessions(on: friday).isEmpty)
+    }
+
+    /// Runs from before the plan was made aren't part of it.
+    @Test func onlyItsOwnDaysCount() {
+        var log = TrainingLog()
+        for workout in [run(1, km: 9), run(5, km: 3)] { log.workouts[workout.id] = workout }
+        #expect(coach(day: 3, log: log).doneKm(0) == 3)
+    }
+
+    @Test func missingItChangesNothing() {
+        let review = coach(day: 3).review(0)
+        #expect(review.plannedKm > 0 && review.offer == nil)
+        // Two whole weeks have to be over before the plan is rebuilt.
+        #expect(coach(day: 10).review(1).offer?.suggestion == .easierWeek)
+        guard case .rebuild = coach(day: 17).review(2).offer?.suggestion else { Issue.record("no rebuild after two lost weeks"); return }
+    }
+
+    @Test func aWeekWithoutRunsIsNoQuietOne() {
+        var made = PlanSettings(raceDay: start + 118, today: start + 6)
+        made.longRunDay = 5
+        let review = Trainer(made, log: TrainingLog(), today: start + 7).review(0)
+        #expect(review.plannedKm == 0 && review.offer == nil)
+        #expect(review.title == "Your plan is under way")
+    }
+
+    @Test func theLoadIsMeasuredByWhatWasDue() {
+        var log = TrainingLog()
+        let plan = coach(day: 0).plan
+        for day in 0 ..< 4 {
+            for km in plan.sessions(on: friday + day).compactMap(\.km) {
+                let workout = run(4 + day, km: km)
+                log.workouts[workout.id] = workout
+            }
+        }
+        #expect(coach(day: 4, log: log).load.text == "A good amount")
+    }
+}
+
 struct RebuildTests {
     /// Eight weeks to a half marathon from 15 km a week, after some weeks that were run at a share of the plan.
     private func coach(weeks: Int = 2, share: Double, change: (inout PlanSettings) -> Void = { _ in }, log: (inout TrainingLog) -> Void = { _ in }) -> Trainer {

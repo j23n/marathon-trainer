@@ -130,6 +130,8 @@ struct SetupView: View {
         guard step == .ready else { return move(1) }
         draft.name = draft.name.trimmingCharacters(in: .whitespaces)
         draft.sendRunsToWatch = watch
+        // The setup can have been left open since yesterday.
+        draft.restart(today: model.today)
         model.begin(draft)
         dismiss()
     }
@@ -181,9 +183,9 @@ struct SetupView: View {
 
     private var runway: String {
         if plan.isTooSoon { return "weeks is the least I can work with. Pick a date at least four weeks away." }
-        if plan.isShort { return "weeks of training. That is short for this distance, so the plan aims for a comfortable finish, not a fast one." }
-        if plan.available > plan.weekCount { return "weeks of training, starting \(plan.start.text(.full)). Until then, keep your current routine." }
-        return "weeks of training, starting \(plan.start.text(.full))."
+        if plan.isShort { return "weeks of training, starting today. That is short for this distance, so the plan aims for a comfortable finish, not a fast one." }
+        if plan.steadyWeeks > 1 { return "weeks of training, starting today. The first \(plan.steadyWeeks) stay close to what you run now, and then the distance grows." }
+        return "weeks of training, starting today."
     }
 
     @ViewBuilder private var healthStep: some View {

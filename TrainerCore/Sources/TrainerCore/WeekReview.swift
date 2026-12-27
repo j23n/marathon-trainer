@@ -98,7 +98,7 @@ extension Trainer {
     private func planned(_ week: Int) -> [Session] { (0 ..< 7).flatMap { planned(on: plan.day(week: week, weekday: $0)) } }
 
     public func plannedKm(_ week: Int) -> Double { planned(week).reduce(0) { $0 + ($1.km ?? 0) } }
-    public func doneKm(_ week: Int) -> Double { log.km(from: plan.monday(of: week), through: plan.monday(of: week) + 6) }
+    public func doneKm(_ week: Int) -> Double { log.km(from: max(plan.monday(of: week), plan.start), through: plan.monday(of: week) + 6) }
 
     public func review(_ week: Int) -> WeekReview {
         var planned: [WeekReview.Group: Double] = [:], done: [WeekReview.Group: Double] = [:]
@@ -123,6 +123,7 @@ extension Trainer {
             return ((offer?.ran ?? 0) < (offer?.planned ?? 0) ? "Less running than planned" : "More running than planned", "Let us fit the plan to you.")
         }
         if let move, let from = move.from, move.to.goal > from.goal { return ("A little slower for now", "Your last two runs felt harder than planned.") }
+        if shares[.run] == nil { return ("Your plan is under way", "The first runs come this week.") }
         let points = estimates
         let gain = points.count > 1 ? Int(((points[0].middle - points[points.count - 1].middle) / 60).rounded(.down)) : 0
         return (gain >= 1 ? "\(gain) min faster than week \(points[0].week + 1)" : (shares[.run] ?? 0) >= 0.8 ? "Steady as planned" : "A quieter week", summary(shares))
@@ -148,6 +149,8 @@ extension Trainer {
         if canEase, days.filter({ $0 == .tired }).count >= 3 {
             return easier(next, because: "You were tired on three days or more.")
         }
+        // The few days of a week that was cut short say nothing about how much suits someone.
+        guard week >= plan.firstWholeWeek else { return nil }
         if let rebuild = rebuild(after: week, isBehind: true) { return rebuild }
         if canEase, let run = shares[.run], run < 0.5 {
             return easier(next, because: "Stepping back in gently is safer than catching up.")
@@ -189,7 +192,7 @@ extension Trainer {
     /// the last four weeks were. One bad week can be chance, and an easier week is enough after it.
     /// - Parameter isBehind: whether to look for less than planned, or for more.
     private func rebuild(after week: Int, isBehind: Bool) -> Offer? {
-        let next = week + 1, since = plan.rebuilds.keys.max() ?? 0
+        let next = week + 1, since = plan.rebuilds.keys.max() ?? plan.firstWholeWeek
         guard week - 1 >= since, plan.phase(next) != .taper else { return nil }
         let weeks = [week - 1, week], end = plan.monday(of: next) - 1
         let aim = weeks.map(plannedKm).reduce(0, +), ran = weeks.map(doneKm).reduce(0, +)

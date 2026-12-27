@@ -79,7 +79,7 @@ public struct Trainer: Sendable {
     }
 
     public func verdict(on day: Day, body: BodyReport? = nil) -> String {
-        if day < plan.start, sessions(on: day).isEmpty { return "Your plan starts on " + plan.start.text(.full) + "." }
+        if day < plan.start, sessions(on: day).isEmpty { return "Your plan \(today < plan.start ? "starts" : "started") on " + plan.start.text(.full) + "." }
         if isDone(day) { return day == plan.raceDay ? "You did it. Congratulations!" : day == today ? "That is today done. Nice work." : "All done. Nice work." }
         let sessions = sessions(on: day)
         switch log.feeling(on: day) {
@@ -89,7 +89,7 @@ public struct Trainer: Sendable {
         case .short: return "Short and done beats long and skipped."
         case .good: break
         }
-        guard let first = sessions.first else { return "Rest day. Let your body catch up." }
+        guard let first = sessions.first else { return day == plan.start ? "Your plan starts with a rest day." : "Rest day. Let your body catch up." }
         if first.isRace { return "You are ready. Start slowly." }
         if day < today { return "This one was left open. That is fine, the week still works." }
         guard let key = sessions.first(where: \.role.isKey) else { return "Keep it easy. That is the point." }
@@ -104,8 +104,9 @@ public struct Trainer: Sendable {
     /// What a day without sessions is for.
     public func restText(on day: Day) -> String {
         if log.feeling(on: day) == .pain { return "No running or strength today. If the pain has not settled in two or three days, see a physio or doctor." }
-        if day < plan.start { return "Until then, keep your current routine." }
+        if day < plan.start { return today < plan.start ? "Until then, keep your current routine." : "Nothing was planned yet." }
         if day > plan.raceDay { return "The plan is finished. Walk, sleep and eat well this week." }
+        if day == plan.start { return "No training today. If you would rather begin right away, open a later session and do it today." }
         return "No training today. Your body adapts to the work while you rest, so this day is part of the plan."
     }
 
@@ -298,10 +299,11 @@ extension Trainer {
     public var load: (km: Double, share: Double, text: String) {
         let km = log.km(from: today - 6, through: today)
         // Before and early in the plan, the usual week is the measure.
-        let aim = stage == .training && plan.week(of: today) > 0 ? plan.km(week - (today.weekday < 4 ? 1 : 0)) : settings.weeklyKm
+        let isEarly = plan.week(of: today) <= plan.firstWholeWeek
+        let aim = stage == .training && !isEarly ? plan.km(week - (today.weekday < 4 ? 1 : 0)) : settings.weeklyKm
         var share = aim > 0 ? km / aim : 0
-        if stage == .training, plan.week(of: today) == 0 {
-            // The first long run is still ahead, so running all that was due until yesterday is enough.
+        if stage == .training, isEarly {
+            // There is no whole week to look back on yet, so running all that was due until yesterday is enough.
             let due = (0 ..< today - plan.start).flatMap { sessions(on: plan.start + $0) }.reduce(0) { $0 + ($1.km ?? 0) }
             if due > 0 { share = max(share, min(1, log.km(from: plan.start, through: today) / due)) }
         }
