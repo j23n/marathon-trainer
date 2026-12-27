@@ -5,6 +5,8 @@ import TrainerCore
 nonisolated struct Storage: Sendable {
     struct Contents: Codable, Sendable {
         var version = 1
+        /// Tells this plan's backup in iCloud from another plan's. Files from before there were backups have none.
+        var plan: UUID?
         var settings: PlanSettings
         var log: TrainingLog
     }

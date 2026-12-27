@@ -25,11 +25,19 @@ Once per Mac, install Xcode 26 or later and [XcodeGen](https://github.com/yonask
 - `TrainerCore`: the training logic, without any screens. The plan is computed from the settings and the log, never stored. Tests are in `TrainerCore/Tests`.
 - `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, and what that does to the rest of the week.
 - `App/AppModel.swift`: every change goes through here. It saves, then updates reminders and the Watch.
-- `App/Services`: Apple Health, the Watch, reminders and the file on disk.
+- `App/Services`: Apple Health, the Watch, reminders, the file on disk and its backup in iCloud.
 - `App/Views`: the screens.
 - `App/Mascot.swift`: how to swap the animal and its name.
 - `AppTests`: the app's own tests.
 - `Config/Project.xcconfig`: the bundle ID and the app's name.
+
+## The backup in iCloud
+
+Every change also goes to the person's iCloud, through Apple's key-value store. After the app was deleted and installed again, the first page offers to bring the plan back. It can take a moment to arrive.
+
+- **What's in it:** the settings and the log. The name, injuries, check-ins and everything read from Apple Health are left out, because Apple doesn't allow personal health information in iCloud ([App Review Guideline 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research)). `Backup.swift` in `TrainerCore` does this.
+- **What it isn't:** a way to use two iPhones at once. The last one to save wins.
+- **To try it,** run the app from Xcode on an iPhone that is signed in to iCloud. Unsigned builds can't reach iCloud.
 
 ## Look at any day
 
@@ -37,6 +45,6 @@ Debug builds take launch arguments. They use a made-up plan and touch no Health,
 
 - `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab.
 - `-demo -1`: the day before a plan starts, to bring its first sessions forward.
-- `-setup`: the empty app.
+- `-setup`: the empty app. Add `-backup` for a plan waiting in iCloud.
 
 In the simulator only, `-sample-run` puts a finished run, sleep and resting pulse into Health, to see a run tick itself off.

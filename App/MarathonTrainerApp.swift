@@ -10,9 +10,9 @@ struct MarathonTrainerApp: App {
 
     init() {
         #if DEBUG
-        let model = Demo.model() ?? AppModel()
+        let model = Demo.model() ?? AppModel(cloud: NSUbiquitousKeyValueStore.default)
         #else
-        let model = AppModel()
+        let model = AppModel(cloud: NSUbiquitousKeyValueStore.default)
         #endif
         _model = State(initialValue: model)
         taps = ReminderTaps(model)
