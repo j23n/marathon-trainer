@@ -46,14 +46,7 @@ struct SessionMaker {
 
     // MARK: Distances
 
-    private var longKm: Double {
-        let share = switch settings.plan.runsPerWeek {
-        case 3: full ? 0.56 : 0.5
-        case 4: full ? 0.46 : 0.4
-        default: full ? 0.38 : 0.34
-        }
-        return max(3, min(full ? 32 : 20, plan.volume(week) * share).rounded())
-    }
+    private var longKm: Double { plan.longKm(week) }
 
     /// What's left for the other runs.
     private var rest: Double { max(9, plan.volume(week) - longKm) }
@@ -94,7 +87,8 @@ struct SessionMaker {
 
     private func longRun() -> Session {
         let km = longKm
-        let quick = (phase == .build || phase == .peak) && week % 2 == 1 && !walks && km > 14
+        // A long run that grows very fast is hard enough at an easy pace.
+        let quick = (phase == .build || phase == .peak) && week % 2 == 1 && !walks && !plan.isAmbitious && km > 14
         let fast = quick ? (km / 3).rounded() : 0
         var steps = quick
             ? [Step(format.distance(km - fast), soft), Step(format.distance(fast), "Goal pace, " + format.pace(pace.goal))]
