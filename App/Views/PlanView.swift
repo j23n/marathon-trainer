@@ -21,10 +21,10 @@ struct PlanView: View {
                     Title(plan.settings.plan.name + " " + (plan.settings.distance == .full ? "marathon" : "half"))
                     Text("Race day " + plan.raceDay.text(.full) + " " + String(plan.raceDay.components.year ?? 0)).font(.footnote).foregroundStyle(Theme.faint)
                 }
-                Hill(plan: plan, now: trainer.stage == .training ? trainer.week : nil, week: Binding { week } set: { picked = $0 }).card(padding: 12)
+                Hill(plan: plan, distances: (0 ..< plan.weekCount).map(trainer.plannedKm), now: trainer.stage == .training ? trainer.week : nil, week: Binding { week } set: { picked = $0 }).card(padding: 12)
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Week \(week + 1): \(plan.format.distance(plan.km(week), whole: true))").font(.title2.weight(.semibold)).contentTransition(.numericText())
+                        Text("Week \(week + 1): \(plan.format.distance(trainer.plannedKm(week), whole: true))").font(.title2.weight(.semibold)).contentTransition(.numericText())
                         Text(plan.focus(week)).font(.footnote).foregroundStyle(Theme.faint)
                     }
                     Spacer()
@@ -89,11 +89,12 @@ struct PlanView: View {
 /// Weekly distance as a hill, with the mascot running along it.
 private struct Hill: View {
     let plan: TrainingPlan
+    let distances: [Double]
     let now: Int?
     @Binding var week: Int
 
     var body: some View {
-        let distances = (0 ..< plan.weekCount).map(plan.km), top = distances.max() ?? 1
+        let top = distances.max() ?? 1
         VStack(alignment: .leading, spacing: 6) {
             Text("Running per week. Tap a week.").font(.footnote).foregroundStyle(Theme.faint)
             GeometryReader { area in

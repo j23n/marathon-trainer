@@ -6,6 +6,7 @@ struct SessionView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     let review: (String) -> Void
+    let doToday: (Session) -> Void
     @State private var isSending = false
 
     var body: some View {
@@ -121,6 +122,12 @@ struct SessionView: View {
     @ViewBuilder private func actions(_ session: Session, _ trainer: Trainer) -> some View {
         let done = trainer.isDone(session)
         if session.activity == .run, !done, session.day >= trainer.today { watchButton(session, trainer) }
+        if trainer.bringForward(session) != nil {
+            Button("Do this today") { doToday(session) }.buttonStyle(.side)
+        }
+        if let day = trainer.broughtForward(session) {
+            Button("Put it back on " + (day - trainer.today > 6 ? day.text(.full) : day.text(.weekday))) { withAnimation { model.putBack(session) } }.buttonStyle(.side)
+        }
         if session.day <= trainer.today || done {
             if done {
                 Button("Mark as not done") { model.reopen(session) }.buttonStyle(.side)
