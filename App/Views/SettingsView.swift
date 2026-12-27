@@ -8,9 +8,9 @@ struct ReminderEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What you will see on \(preview.day.text(.weekday))").font(.footnote).foregroundStyle(Theme.onDeep)
-            HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 12) {
                 MascotFace(size: 40)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(preview.title).font(.subheadline.weight(.semibold))
                         Spacer(minLength: 4)
@@ -25,27 +25,26 @@ struct ReminderEditor: View {
         .padding(14)
         .background(Theme.deep, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .combine)
-        Choice(title: "How much should a reminder say?", options: [(false, "Just the plan"), (true, "With the reason")], selection: $settings.withReason)
-        SwitchRow(title: "Every day", detail: "What is on today, rest days included", isOn: $settings.daily)
-        if settings.daily {
-            StepRow(title: "Morning reminder", value: time, canLower: settings.morning > 300, canRaise: settings.morning < 720) {
-                settings.morning = min(720, max(300, settings.morning + $0 * 15))
+        VStack(spacing: 12) {
+            Toggle(isOn: $settings.daily) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Every morning").font(.body.weight(.semibold))
+                    Text("What is on today, rest days included").font(.footnote).foregroundStyle(Theme.faint)
+                }
+            }
+            .tint(Theme.green)
+            if settings.daily {
+                Divider()
+                StepRow(title: "Time", value: time, isCard: false, canLower: settings.morning > 300, canRaise: settings.morning < 720) {
+                    settings.morning = min(720, max(300, settings.morning + $0 * 15))
+                }
             }
         }
+        .card(padding: 14)
         SwitchRow(title: "Evening nudge", detail: "Only if something is still open at 19:30", isOn: $settings.evening)
-        SwitchRow(title: "Night before a long run", detail: "Food and charging your Watch", isOn: $settings.beforeLongRun)
     }
 
     private var time: String { String(format: "%02d:%02d", settings.morning / 60, settings.morning % 60) }
-}
-
-/// What to do when iOS didn't show its page for Apple Health.
-struct NoHealthPrompt: View {
-    var body: some View {
-        Text("Your iPhone didn’t show the page where you allow access. Try again. If it stays away, open the Settings app, then Privacy & Security, Health, choose this app and turn on what it may read.")
-            .font(.subheadline)
-            .note()
-    }
 }
 
 struct SettingsView: View {
@@ -53,7 +52,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var replans = false
-    @State private var newEffort: Effort?
+    @State private var newPace: PaceChoice?
     @State private var isBusy = false
     @State private var hadNoPrompt = false
 
@@ -78,16 +77,13 @@ struct SettingsView: View {
                         header("Paces")
                         paces(trainer)
                         header("You")
-                        LabeledContent {
+                        FieldRow(title: "Your name") {
                             TextField("First name", text: Binding { trainer.settings.name } set: { new in model.update { $0.name = String(new.prefix(24)) } }).multilineTextAlignment(.trailing)
-                        } label: { Text("Your name").font(.subheadline.weight(.semibold)) }
-                            .frame(minHeight: 32).card(padding: 14)
-                        Choice(title: "Units", options: [(.km, "Kilometers"), (.mi, "Miles")], selection: binding(\.unit, trainer))
-                        Choice(title: "Strength kit", options: [(.home, "Home"), (.gym, "Gym")], selection: binding(\.kit, trainer))
+                        }
+                        Choice(title: "Units", options: [(.km, "Kilometers"), (.mi, "Miles")], selection: Binding { trainer.settings.unit } set: { new in model.update { $0.unit = new } })
                         header("Plan")
-                        Text("A copy of your plan and finished sessions is kept in your iCloud, so you can bring it back if you delete the app. Your name, injuries, check-ins and health data aren’t in it.").font(.footnote).foregroundStyle(Theme.faint)
                         Button("Set up a new plan") { replans = true }.buttonStyle(.side)
-                        Text("For another race, date, plan or long-run day. It starts a new plan and a new history. Your current plan stays until you finish the setup.").font(.footnote).foregroundStyle(Theme.faint)
+                        small("Your current plan stays until you finish the setup. A copy of your plan is kept in your iCloud.")
                     }
                     .padding(20)
                 }
@@ -96,36 +92,29 @@ struct SettingsView: View {
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
-                .fullScreenCover(isPresented: $replans) { SetupView(replacing: trainer.settings) }
+                .fullScreenCover(isPresented: $replans) { SetupView(replacing: trainer) }
             }
         }
     }
 
     private func header(_ text: String) -> some View { Text(text).font(.title3.weight(.semibold)).padding(.top, 8).accessibilityAddTraits(.isHeader) }
 
-    private func binding<Value>(_ key: WritableKeyPath<PlanSettings, Value>, _ trainer: Trainer) -> Binding<Value> {
-        Binding { trainer.settings[keyPath: key] } set: { new in model.update { $0[keyPath: key] = new } }
-    }
+    private func small(_ text: String) -> some View { Text(text).font(.footnote).foregroundStyle(Theme.faint) }
 
     @ViewBuilder private func watch(_ trainer: Trainer) -> some View {
         SwitchRow(title: "Send runs to my Watch", detail: "The coming week’s runs go to Apple’s Workout app by themselves",
                   isOn: Binding { trainer.settings.sendRunsToWatch } set: { on in Task { await model.setSendsRuns(on) } })
             .disabled(!WatchRuns.isSupported)
         if !WatchRuns.isSupported {
-            Text("This needs an iPhone with a paired Apple Watch.").font(.footnote).foregroundStyle(Theme.faint)
+            small("This needs an iPhone with a paired Apple Watch.")
         } else if model.watchAccess == .declined {
-            Text("Access is off. Turn it on in Settings, under Privacy & Security, Workouts.").font(.footnote).foregroundStyle(Theme.faint)
+            small("Access is off. Turn it on in Settings, under Privacy & Security, Workouts.")
         }
     }
 
     @ViewBuilder private func health(_ trainer: Trainer) -> some View {
         if model.hasAnsweredHealth {
-            SwitchRow(title: "Save sessions to Apple Health", detail: "Strength, core and yoga you finish here, at their planned length", isOn: Binding { trainer.settings.saveToHealth && model.canSaveToHealth } set: { on in model.update { $0.saveToHealth = on } })
-                .disabled(!model.canSaveToHealth)
-            if !model.canSaveToHealth {
-                Text("Saving is off, because this app may not save workouts. To allow it, open the Settings app, then Privacy & Security, Health, and choose this app.").font(.footnote).foregroundStyle(Theme.faint)
-            }
-            Text("You choose what this app may read in the Health app, under your profile, Apps.").font(.footnote).foregroundStyle(Theme.faint)
+            small("You choose what this app may read in the Health app, under your profile, Apps. It never saves anything there.")
         } else {
             Button {
                 isBusy = true
@@ -134,24 +123,27 @@ struct SettingsView: View {
                     isBusy = false
                 }
             } label: {
-                BusyLabel(title: "Connect Apple Health", isBusy: isBusy)
+                BusyLabel(title: hadNoPrompt ? "Try again" : "Connect Apple Health", isBusy: isBusy)
             }
             .buttonStyle(.side).disabled(isBusy || !Health.isAvailable)
-            if hadNoPrompt { NoHealthPrompt() }
-            Text("Finished runs then tick themselves off, and Today shows your sleep and resting pulse.").font(.footnote).foregroundStyle(Theme.faint)
+            small("Finished sessions then tick themselves off, and Today shows your sleep and resting pulse.")
         }
     }
 
     @ViewBuilder private func paces(_ trainer: Trainer) -> some View {
-        let day = max(trainer.today, trainer.plan.start), current = trainer.settings.effort(on: day), shown = newEffort ?? current
-        PaceCard(plan: trainer.plan, pace: Pace(shown, for: trainer.settings.distance))
-        EffortEditor(effort: Binding { shown } set: { newEffort = $0 })
-        if let new = newEffort, new != current {
-            Button("Use this time from today") {
-                model.update { $0.setEffort(new, from: day) }
-                newEffort = nil
+        let distance = trainer.settings.distance
+        let current = trainer.paceChoice, shown = newPace ?? current
+        PaceEditor(format: trainer.format, distance: distance, choice: Binding { shown } set: { newPace = $0 == current ? nil : $0 })
+        if let new = newPace {
+            if !new.isBeginner { TargetNote(choice: new, distance: distance) }
+            Button(new.isBeginner ? "Run by feel from today" : "Use this target from today") {
+                withAnimation {
+                    model.setPace(new)
+                    newPace = nil
+                }
             }
             .buttonStyle(.main)
         }
+        if let pace = newPace == nil ? trainer.pace : shown.pace(for: distance) { PaceLadder(format: trainer.format, pace: pace) }
     }
 }

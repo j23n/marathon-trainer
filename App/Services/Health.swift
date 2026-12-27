@@ -4,7 +4,7 @@ import os
 import TrainerCore
 import WorkoutKit
 
-/// Reads runs, heart rate and sleep from Apple Health, and saves the sessions done on the iPhone.
+/// Reads runs with their effort, heart rate and sleep from Apple Health. It never saves anything there.
 ///
 /// Apple never says whether someone declined reading, so no data and no permission look the same here.
 nonisolated struct Health: Sendable {
@@ -15,14 +15,13 @@ nonisolated struct Health: Sendable {
 
     private static let reads: Set<HKObjectType> = [
         .workoutType(), HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate),
-        HKQuantityType(.distanceWalkingRunning), HKCategoryType(.sleepAnalysis),
+        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.workoutEffortScore), HKCategoryType(.sleepAnalysis),
     ]
-    private static let writes: Set<HKSampleType> = [.workoutType()]
 
     /// Asks for access, and returns whether the person has answered, now or earlier. It is `false` when iOS never showed its page.
     func ask() async -> Bool {
         await Self.ask {
-            try await store.requestAuthorization(toShare: Self.writes, read: Self.reads)
+            try await store.requestAuthorization(toShare: [], read: Self.reads)
         } isAnswered: {
             await isAnswered()
         }
@@ -43,21 +42,20 @@ nonisolated struct Health: Sendable {
     /// Whether iOS has nothing left to ask, because the person chose what to allow on its page or in Settings.
     func isAnswered() async -> Bool {
         do {
-            return try await store.statusForAuthorizationRequest(toShare: Self.writes, read: Self.reads) == .unnecessary
+            return try await store.statusForAuthorizationRequest(toShare: [], read: Self.reads) == .unnecessary
         } catch {
             Self.log.error("Reading the state of access failed: \(error)")
             return false
         }
     }
 
-    /// Whether this app may save workouts. Unlike for reading, Apple does tell.
-    var canSave: Bool { store.authorizationStatus(for: .workoutType()) == .sharingAuthorized }
-
     // MARK: Workouts
 
     /// `nil` when Health can't be read, such as while the iPhone is locked.
-    /// - Parameter sessions: which session each run on the watch belongs to, by the id of its plan.
-    func workouts(from: Day, sessions: [UUID: String] = [:]) async -> [RecordedWorkout]? {
+    /// - Parameters:
+    ///   - sessions: which session each run on the watch belongs to, by the id of its plan.
+    ///   - efforts: the ratings known so far, by workout. Without it, ratings aren't read.
+    func workouts(from: Day, sessions: [UUID: String] = [:], efforts: [UUID: Int]?) async -> [RecordedWorkout]? {
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: from.date(), end: nil))],
             sortDescriptors: [SortDescriptor(\.startDate)])
@@ -69,19 +67,32 @@ nonisolated struct Health: Sendable {
         let countsOwnRuns = false
         #endif
         var made: [RecordedWorkout] = []
+        let recent = Date.now.addingTimeInterval(-3 * 86400)
         for workout in found where workout.sourceRevision.source != own || (countsOwnRuns && workout.workoutActivityType == .running) {
             guard let activity = Self.activity(workout.workoutActivityType) else { continue }
             let pulse = workout.statistics(for: HKQuantityType(.heartRate))
             let beats = HKUnit.count().unitDivided(by: .minute())
             var session: String?
             if activity == .run, !sessions.isEmpty, let plan = try? await workout.workoutPlan { session = sessions[plan.id] }
+            var effort = efforts?[workout.uuid]
+            // Someone can still rate or change a run from the last days. Older ones stay as they are.
+            if let efforts, activity == .run, efforts[workout.uuid] == nil || workout.startDate > recent { effort = await rating(of: workout) }
             made.append(RecordedWorkout(
                 id: workout.uuid, activity: activity, day: Day(workout.startDate), seconds: workout.duration,
                 km: activity == .run ? workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) : nil,
                 averagePulse: pulse?.averageQuantity()?.doubleValue(for: beats),
-                peakPulse: pulse?.maximumQuantity()?.doubleValue(for: beats), sessionID: session))
+                peakPulse: pulse?.maximumQuantity()?.doubleValue(for: beats), effort: effort, sessionID: session))
         }
         return made
+    }
+
+    /// How hard a workout was, as rated on the Watch or in the Fitness app, from 1 to 10.
+    private func rating(of workout: HKWorkout) async -> Int? {
+        let query = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(.workoutEffortScore), predicate: HKQuery.predicateForWorkoutEffortSamplesRelated(workout: workout, activity: nil))],
+            sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1)
+        guard let score = try? await query.result(for: store).first?.quantity.doubleValue(for: .appleEffortScore()), score >= 1 else { return nil }
+        return min(10, Int(score.rounded()))
     }
 
     private static func activity(_ type: HKWorkoutActivityType) -> Activity? {
@@ -109,23 +120,26 @@ nonisolated struct Health: Sendable {
         }
     }
 
-    /// Saves a session that was just finished, unless something of its kind was recorded today. Returns the workout's id.
-    func save(_ session: Session, end: Date) async -> UUID? {
-        let types: [Activity: HKWorkoutActivityType] = [.strength: .functionalStrengthTraining, .core: .coreTraining, .yoga: .yoga]
-        guard let type = types[session.activity], canSave else { return nil }
-        let recorded = await workouts(from: session.day) ?? []
-        guard !recorded.contains(where: { $0.activity == session.activity && $0.day == session.day }) else { return nil }
-        let configuration = HKWorkoutConfiguration()
-        configuration.activityType = type
-        let builder = HKWorkoutBuilder(healthStore: store, configuration: configuration, device: .local())
-        do {
-            try await builder.beginCollection(at: end.addingTimeInterval(-Double(session.minutes) * 60))
-            try await builder.endCollection(at: end)
-            return try await builder.finishWorkout()?.uuid
-        } catch {
-            Self.log.error("Saving a workout failed: \(error)")
-            return nil
+    /// How long the two halves of a run took, in seconds.
+    func halves(of id: UUID) async -> (first: Double, second: Double)? {
+        let find = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: id))], sortDescriptors: [], limit: 1)
+        guard let workout = try? await find.result(for: store).first else { return nil }
+        let query = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(.distanceWalkingRunning), predicate: HKQuery.predicateForObjects(from: workout))],
+            sortDescriptors: [SortDescriptor(\.startDate)])
+        guard let samples = try? await query.result(for: store), samples.count > 20 else { return nil }
+        let half = samples.reduce(0) { $0 + $1.quantity.doubleValue(for: .meter()) } / 2
+        var ran = 0.0
+        for sample in samples {
+            let meters = sample.quantity.doubleValue(for: .meter())
+            if ran + meters >= half, meters > 0 {
+                let share = (half - ran) / meters
+                let first = sample.startDate.timeIntervalSince(workout.startDate) + sample.endDate.timeIntervalSince(sample.startDate) * share
+                return first > 0 && first < workout.duration ? (first, workout.duration - first) : nil
+            }
+            ran += meters
         }
+        return nil
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -160,13 +174,6 @@ nonisolated struct Health: Sendable {
         }
     }
     #endif
-
-    /// Takes back a workout this app saved.
-    func delete(_ id: UUID) async {
-        let find = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: id))], sortDescriptors: [], limit: 1)
-        guard let workout = try? await find.result(for: store).first else { return }
-        try? await store.delete(workout)
-    }
 
     // MARK: The body
 
@@ -213,19 +220,21 @@ nonisolated struct Health: Sendable {
 
     // MARK: News
 
-    /// Calls `news` whenever a workout is recorded, also while the app is closed. Call it once at launch.
+    /// Calls `news` whenever a workout is recorded or rated, also while the app is closed. Call it once at launch.
     func watch(_ news: @escaping @Sendable () async -> Void) {
-        let query = HKObserverQuery(sampleType: .workoutType(), predicate: nil) { @Sendable _, done, error in
-            nonisolated(unsafe) let done = done
-            guard error == nil else { return done() }
-            Task {
-                await news()
-                done()
+        for type in [HKSampleType.workoutType(), HKQuantityType(.workoutEffortScore)] {
+            let query = HKObserverQuery(sampleType: type, predicate: nil) { @Sendable _, done, error in
+                nonisolated(unsafe) let done = done
+                guard error == nil else { return done() }
+                Task {
+                    await news()
+                    done()
+                }
             }
-        }
-        store.execute(query)
-        store.enableBackgroundDelivery(for: .workoutType(), frequency: .immediate) { @Sendable ok, error in
-            if !ok { Self.log.error("Background delivery is off: \(String(describing: error))") }
+            store.execute(query)
+            store.enableBackgroundDelivery(for: type, frequency: .immediate) { @Sendable ok, error in
+                if !ok { Self.log.error("Background delivery is off: \(String(describing: error))") }
+            }
         }
     }
 }

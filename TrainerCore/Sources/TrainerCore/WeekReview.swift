@@ -45,6 +45,12 @@ public struct Offer: Sendable, Hashable {
         public let from: String
         public let to: String
         public var id: String { name }
+
+        public init(name: String, from: String, to: String) {
+            self.name = name
+            self.from = from
+            self.to = to
+        }
     }
 
     public let suggestion: Suggestion
@@ -66,6 +72,16 @@ public struct EstimatePoint: Sendable, Hashable, Identifiable {
     public let middle: Double
     public let high: Double
     public var id: Int { week }
+
+    init(week: Int, low: Double, middle: Double, high: Double) {
+        self.week = week
+        self.low = low
+        self.middle = middle
+        self.high = high
+    }
+
+    /// Before any training, with the whole range.
+    public init(start pace: Pace) { self.init(week: 0, low: pace.finish[0], middle: pace.finish[1], high: pace.finish[2]) }
 }
 
 extension Trainer {

@@ -6,6 +6,7 @@ struct PlanView: View {
     @Environment(AppModel.self) private var model
     @State private var picked: Int?
     @State private var changesMix = false
+    @State private var replans = false
 
     var body: some View {
         NavigationStack {
@@ -22,7 +23,7 @@ struct PlanView: View {
                     Text("Race day " + plan.raceDay.text(.full) + " " + String(plan.raceDay.components.year ?? 0)).font(.footnote).foregroundStyle(Theme.faint)
                 }
                 Hill(plan: plan, distances: (0 ..< plan.weekCount).map(trainer.plannedKm), now: trainer.stage == .training ? trainer.week : nil, week: Binding { week } set: { picked = $0 }).card(padding: 12)
-                if plan.phase(trainer.week) != .taper { AmbitionNote(plan: plan) }
+                if plan.phase(trainer.week) != .taper { ClimbWarning(plan: plan) { replans = true } }
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Week \(week + 1): \(plan.format.distance(trainer.plannedKm(week), whole: true))").font(.title2.weight(.semibold)).contentTransition(.numericText())
@@ -45,6 +46,7 @@ struct PlanView: View {
         .background(Theme.page)
         .foregroundStyle(Theme.ink)
         .sheet(isPresented: $changesMix) { MixSheet(trainer: trainer) }
+        .fullScreenCover(isPresented: $replans) { SetupView(replacing: trainer) }
         .sensoryFeedback(.selection, trigger: week)
     }
 
@@ -59,23 +61,22 @@ struct PlanView: View {
                 } label: {
                     HStack(alignment: .top, spacing: 12) {
                         Text(Day.names[index]).font(.footnote).foregroundStyle(day == trainer.today ? Theme.green : Theme.faint)
-                            .fontWeight(day == trainer.today ? .bold : .regular).fixedSize().frame(minWidth: 34, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 5) {
-                            if sessions.isEmpty { Text("Rest").foregroundStyle(Theme.faint) }
+                            .fontWeight(day == trainer.today ? .bold : .regular).fixedSize().frame(minWidth: 34, alignment: .leading).padding(.top, 4)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if sessions.isEmpty { SessionLines(lines: [.rest]).foregroundStyle(Theme.faint) }
                             ForEach(sessions) { session in
                                 HStack(spacing: 8) {
+                                    SessionLines(lines: [session.line(trainer.format)])
+                                    Spacer(minLength: 0)
                                     if trainer.isDone(session) {
-                                        Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(session.activity.color).frame(width: 12).accessibilityLabel("Done")
-                                    } else {
-                                        Circle().fill(session.activity.color).frame(width: 9, height: 9).frame(width: 12).accessibilityHidden(true)
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(session.activity.color).accessibilityLabel("Done")
                                     }
-                                    Text(session.line(trainer.format))
                                 }
                             }
                         }
                         .font(.subheadline)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(hex: 0xA9B4AF)).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(hex: 0xA9B4AF)).padding(.top, 6).accessibilityHidden(true)
                     }
                     .padding(.vertical, 12)
                     .contentShape(.rect)

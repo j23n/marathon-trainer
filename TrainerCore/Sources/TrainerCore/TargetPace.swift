@@ -106,4 +106,10 @@ extension Trainer {
 
     /// Today's paces, or `nil` while a beginner still runs by feel.
     public var pace: Pace? { plan.pace(on: max(today, plan.start)) }
+
+    /// Today's paces as a choice, to change them from where the training has brought them.
+    public var paceChoice: PaceChoice {
+        guard let pace else { return settings.latestPace }
+        return PaceChoice(easy: format.stepped(pace.easyAverage, by: 0), target: pace.goal)
+    }
 }

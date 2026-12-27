@@ -10,13 +10,14 @@ struct MarathonTrainerApp: App {
 
     init() {
         #if DEBUG
-        let model = Demo.model() ?? AppModel(cloud: NSUbiquitousKeyValueStore.default)
+        let model = Demo.model() ?? AppModel(widgets: .forWidgets(), cloud: NSUbiquitousKeyValueStore.default)
         #else
-        let model = AppModel(cloud: NSUbiquitousKeyValueStore.default)
+        let model = AppModel(widgets: .forWidgets(), cloud: NSUbiquitousKeyValueStore.default)
         #endif
         _model = State(initialValue: model)
         taps = ReminderTaps(model)
         UNUserNotificationCenter.current().delegate = taps
+        Notifications().register()
         // Has to run on every launch, because iOS also starts the app in the background for a new workout.
         model.start()
         #if DEBUG && targetEnvironment(simulator)
@@ -34,11 +35,12 @@ struct MarathonTrainerApp: App {
             .onChange(of: phase, initial: true) {
                 if phase == .active { Task { await model.refresh() } }
             }
+            .onOpenURL { model.open($0) }
         }
     }
 }
 
-/// Opens the right day when someone taps a reminder.
+/// Passes taps on notifications on, and asks the next question when there is one.
 private final class ReminderTaps: NSObject, UNUserNotificationCenterDelegate {
     private let model: AppModel
     init(_ model: AppModel) { self.model = model }
@@ -46,16 +48,14 @@ private final class ReminderTaps: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        // An id is a kind and a day, such as "before-20815". That kind is about the day after.
-        let parts = response.notification.request.identifier.split(separator: "-")
-        guard parts.count == 2, let number = Int(parts[1]) else { return }
-        let day = Day(number: parts[0] == "before" ? number + 1 : number)
-        await open(day)
+        guard let subject = Notifications.Subject(id: response.notification.request.identifier) else { return }
+        let answer = Notifications.Answer(rawValue: response.actionIdentifier)
+        guard answer != nil || response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        await respond(to: subject, answer)
     }
 
-    private func open(_ day: Day) {
-        model.tab = .today
-        model.shownDay = day
+    private func respond(to subject: Notifications.Subject, _ answer: Notifications.Answer?) async {
+        if let question = await model.respond(to: subject, answer) { await Notifications().send(question) }
     }
 }
 

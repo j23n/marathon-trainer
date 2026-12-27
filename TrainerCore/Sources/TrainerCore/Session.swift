@@ -51,7 +51,7 @@ public enum Badge: String, CaseIterable, Sendable {
 public struct Line: Hashable, Sendable {
     public var badge: Badge
     public var text: String
-    static let rest = Line(badge: .rest, text: "Rest")
+    public static let rest = Line(badge: .rest, text: "Rest")
 }
 
 public struct Step: Hashable, Sendable {

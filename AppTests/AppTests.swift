@@ -72,6 +72,121 @@ struct AppModelTests {
     }
 }
 
+struct TargetTests {
+    @Test func keepingTheTargetStaysAfterARestart() throws {
+        let place = try Place()
+        var log = TrainingLog()
+        let run = RecordedWorkout(id: UUID(), activity: .run, day: start + 4, seconds: 7.1 * 280, km: 7.1)
+        log.workouts[run.id] = run
+        try place.storage.save(.init(settings: settings(), log: log))
+        let model = place.model(on: start + 7), before = try #require(model.trainer)
+        let move = try #require(before.targetMove(after: 0))
+        #expect(before.pace?.goal == move.to.goal)
+        model.keepTarget(from: move.week)
+        #expect(model.trainer?.pace?.goal == move.from?.goal)
+        #expect(place.model(on: start + 7).trainer?.targetMoves.isEmpty == true)
+    }
+
+    @Test func aNewTargetLeavesThePastAlone() throws {
+        let model = try Place().model(on: start + 9)
+        model.begin(settings())
+        let first = try #require(model.trainer?.plan.start)
+        let old = model.trainer?.plan.pace(on: first)?.goal
+        model.setPace(PaceChoice(easy: 420, target: 380))
+        #expect(model.trainer?.plan.pace(on: first)?.goal == old)
+        #expect(abs((model.trainer?.pace?.goal ?? 0) - 380) < 0.01)
+    }
+}
+
+struct NotificationTests {
+    typealias Subject = Notifications.Subject
+
+    private func model(on day: Day = start + 1) throws -> AppModel {
+        let place = try Place()
+        place.model(on: start).begin(settings())
+        return place.model(on: day)
+    }
+
+    @Test func anIDSaysWhatItIsAbout() {
+        for subject in [Subject.morning(start), .evening(start), .review(start), .finished("0-1-q", start), .howBad(start), .proposal(.ache, start)] {
+            #expect(Subject(id: subject.id) == subject)
+        }
+        #expect(Subject(id: "before-20815") == nil)
+        #expect(Subject(id: "morning") == nil)
+    }
+
+    @Test func remindersUseTheSameIDs() throws {
+        let trainer = try #require(try model().trainer)
+        for reminder in trainer.reminders(days: 14, minutes: 0) { #expect(Subject(id: reminder.id)?.id == reminder.id) }
+    }
+
+    @Test func tiredAsksBeforeItChangesAnything() async throws {
+        let model = try model(), today = start + 1
+        let planned = model.trainer?.sessions(on: today)
+        let question = await model.respond(to: .morning(today), .tired)
+        #expect(question?.subject == .proposal(.tired, today))
+        #expect(question?.title == "Shorter and easier today?")
+        #expect(model.trainer?.sessions(on: today) == planned)
+        #expect(await model.respond(to: .proposal(.tired, today), .keep) == nil)
+        #expect(model.trainer?.log.feelings.isEmpty == true)
+        _ = await model.respond(to: .proposal(.tired, today), .change)
+        #expect(model.trainer?.log.feeling(on: today) == .tired)
+    }
+
+    @Test func anAcheAsksHowBadItIs() async throws {
+        let model = try model(), today = start + 1
+        #expect(await model.respond(to: .morning(today), .ache)?.subject == .howBad(today))
+        #expect(await model.respond(to: .howBad(today), .severe)?.subject == .proposal(.pain, today))
+        _ = await model.respond(to: .proposal(.pain, today), .change)
+        #expect(model.trainer?.sessions(on: today).isEmpty == true)
+    }
+
+    @Test func doneTicksOffWhatIsOpen() async throws {
+        let model = try model()
+        _ = await model.respond(to: .evening(start + 1), .done)
+        #expect(model.trainer?.isDone(start + 1) == true)
+    }
+
+    @Test func yesterdaysNotificationChangesNothing() async throws {
+        let model = try model(on: start + 2)
+        #expect(await model.respond(to: .morning(start + 1), .tired) == nil)
+        _ = await model.respond(to: .evening(start + 1), .done)
+        _ = await model.respond(to: .proposal(.pain, start + 1), .change)
+        #expect(model.trainer?.log == TrainingLog())
+    }
+
+    @Test func aTapOpensWhatItIsAbout() async throws {
+        let model = try model(), run = try #require(model.trainer?.sessions(on: start + 1).first)
+        _ = await model.respond(to: .review(start + 7), nil)
+        #expect(model.tab == .progress)
+        _ = await model.respond(to: .morning(start + 1), .see)
+        #expect(model.tab == .today && model.link == .session(run.id))
+        _ = await model.respond(to: .finished(run.id, start + 1), nil)
+        #expect(model.link == .review(run.id))
+    }
+}
+
+struct WidgetTests {
+    /// The copy for the widgets follows every change, and reading it changes nothing.
+    @Test func theCopyFollowsThePlan() throws {
+        let place = try Place(), copy = try Place().storage
+        let model = AppModel(storage: place.storage, widgets: copy, defaults: place.defaults, isConnected: false, clock: { (start + 1).date(minutes: 480) })
+        #expect(copy.peek() == nil)
+        model.begin(settings())
+        let run = try #require(model.trainer?.sessions(on: start + 1).first)
+        model.finish(run)
+        #expect(copy.peek()?.log == model.trainer?.log)
+        try Data("not a plan".utf8).write(to: copy.folder.appending(path: "trainer.json"))
+        #expect(copy.peek() == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: copy.folder.path) == ["trainer.json"])
+    }
+
+    @Test func linksComeBack() throws {
+        for link in [WidgetLink.today, .progress, .race] { #expect(WidgetLink(try #require(link.url)) == link) }
+        #expect(WidgetLink(try #require(URL(string: "https://example.com/today"))) == nil)
+    }
+}
+
 /// A new `Place` is the app after it was deleted and installed again. The cloud stays.
 struct BackupTests {
     private let cloud = MemoryCloud()
@@ -88,7 +203,6 @@ struct BackupTests {
     @Test func aPlanComesBackAfterTheAppWasDeleted() throws {
         var made = settings()
         made.name = "Alex"
-        made.injury = .knee
         let run = try leavePlan(made)
 
         let place = try Place()
@@ -96,10 +210,9 @@ struct BackupTests {
         #expect(model.trainer == nil)
         let found = try #require(model.foundBackup)
         #expect(found.settings.name.isEmpty)
-        #expect(found.settings.injury == .none)
-        model.restore(found, injury: .knee)
+        model.restore(found)
         #expect(model.foundBackup == nil)
-        #expect(model.trainer?.settings == found.settings(name: "", injury: .knee))
+        #expect(model.trainer?.settings == found.settings(name: ""))
         #expect(model.trainer?.isDone(run) == true)
 
         let again = place.model(cloud: cloud)

@@ -2,51 +2,42 @@ import Charts
 import SwiftUI
 import TrainerCore
 
-/// Right after a session: how hard it was, the trainer's answer, and what comes next.
+/// Right after a run: how hard it was, the trainer's answer, and what comes next. It asks only when the Watch has no rating.
 struct ReviewSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var pulse: [(minute: Double, beats: Double)] = []
+    /// Set to rate a run again.
+    @State private var changes = false
 
     var body: some View {
         if let trainer = model.trainer, let done = trainer.log.completions[id] {
-            let response = trainer.response(to: done)
+            let response = changes ? nil : trainer.response(to: done)
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(done.title).font(.footnote).foregroundStyle(Theme.faint)
-                                Title("How hard was that?")
-                                Text("1 is a stroll, 10 is everything you have. I was aiming for about \(done.aim).").font(.subheadline).foregroundStyle(Theme.soft)
+                                Title(response?.title ?? "How hard was that?")
+                                if response == nil {
+                                    Text(changes ? "1 is a stroll, 10 is everything you have." : "There is no effort rating from your Watch, so I ask you.").font(.subheadline).foregroundStyle(Theme.soft)
+                                }
                             }
                             Spacer(minLength: 0)
                             MascotView(mood: response?.mood ?? .ready, width: 104)
                         }
-                        LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: 5), spacing: 8) {
-                            ForEach(1 ... 10, id: \.self) { effort in
-                                let on = done.effort == effort
-                                Button { withAnimation { model.rate(id, effort: effort) } } label: {
-                                    Text("\(effort)").font(.body.weight(.semibold)).monospacedDigit()
-                                        .frame(maxWidth: .infinity, minHeight: 50)
-                                        .foregroundStyle(on ? .white : Theme.ink)
-                                        .background(on ? Theme.ink : .white, in: .rect(cornerRadius: 14))
-                                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(on ? .clear : Color(hex: 0xBFC9C5), lineWidth: 1.5) }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Effort \(effort) of 10")
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
                         if let response {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(response.title).font(.headline)
-                                Text(response.text).font(.subheadline)
+                            EffortCard(done: done, log: trainer.log, showsAim: true)
+                            Text(response.text).font(.callout)
+                            if done.workoutID.flatMap({ trainer.log.workouts[$0]?.effort }) == nil {
+                                Button("Change my rating") { withAnimation { changes = true } }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
                             }
-                            .note()
+                        } else {
+                            scale
                         }
-                        if let workout = done.workoutID.flatMap({ trainer.log.workouts[$0] }), done.activity == .run { recording(workout, done, trainer) }
+                        if let workout = done.workoutID.flatMap({ trainer.log.workouts[$0] }) { recording(workout, done, trainer) }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Next up").font(.headline)
                             Text(trainer.next(after: done.day)).font(.subheadline).foregroundStyle(Theme.soft)
@@ -61,6 +52,26 @@ struct ReviewSheet: View {
                 }
             }
             .task { if let workout = done.workoutID { pulse = await model.pulse(during: workout) } }
+        }
+    }
+
+    private var scale: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: 5), spacing: 8) {
+            ForEach(1 ... 10, id: \.self) { effort in
+                Button {
+                    withAnimation {
+                        model.rate(id, effort: effort)
+                        changes = false
+                    }
+                } label: {
+                    Text("\(effort)").font(.body.weight(.semibold)).monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(.white, in: .rect(cornerRadius: 14))
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: 0xBFC9C5), lineWidth: 1.5) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Effort \(effort) of 10")
+            }
         }
     }
 
@@ -97,8 +108,8 @@ struct ReviewSheet: View {
                 .font(.footnote).foregroundStyle(Theme.faint)
                 Divider()
                 row("Distance", done.km.map { format.distance($0) } ?? "", workout.km.map { format.distance($0) } ?? "")
-                row("Time", "About \(done.minutes) min", TrainerCore.Formatter.clock(workout.seconds))
-                if let pace = workout.pace { row("Average pace", session?.role == .easy || session?.role == .long || session?.role == .recovery ? format.pace(trainer.plan.pace(on: done.day).easy) : "", format.pace(pace)) }
+                row("Time", done.minutes.map { "About \($0) min" } ?? "", TrainerCore.Formatter.clock(workout.seconds))
+                if let pace = workout.pace { row("Average pace", (session?.badge == .easy ? trainer.plan.pace(on: done.day) : nil).map { format.pace($0.easy) } ?? "", format.pace(pace)) }
                 if let beats = workout.averagePulse { row("Average heart rate", "", "\(Int(beats.rounded()))") }
             }
             .font(.subheadline)

@@ -17,14 +17,19 @@ struct SetupView: View {
     enum Step: Int, CaseIterable { case race, health, you, plan, mix, reminders, ready }
     enum HealthState: Equatable { case open, asking, noPrompt, found(Baseline), nothing }
 
-    init(replacing settings: PlanSettings? = nil) {
-        isRedo = settings != nil
-        let today = Day(.now)
+    init(replacing trainer: Trainer? = nil) {
+        isRedo = trainer != nil
+        let today = Day(.now), settings = trainer?.settings
         // Eighteen weeks away on a Sunday, until the person picks their race.
         var made = settings ?? PlanSettings(raceDay: today.monday + 18 * 7 + 6, today: today)
         if settings != nil, made.raceDay < today + 28 { made.raceDay = today.monday + 18 * 7 + 6 }
+        // A new plan goes on from the paces the last one ended with.
+        if let choice = trainer?.paceChoice { made.setPace(choice, from: nil) }
         _draft = State(initialValue: made)
         _watch = State(initialValue: made.sendRunsToWatch)
+        #if DEBUG
+        if !isRedo { _step = State(initialValue: Step(rawValue: Demo.step) ?? .race) }
+        #endif
     }
 
     private var plan: TrainingPlan { TrainingPlan(draft) }
@@ -137,25 +142,24 @@ struct SetupView: View {
             Spacer()
             MascotView(mood: .wave, width: 104)
         }
-        LabeledContent {
+        FieldRow(title: "Your name") {
             TextField("First name", text: $draft.name)
                 .multilineTextAlignment(.trailing)
                 .textContentType(.givenName)
                 .submitLabel(.done)
-        } label: { Text("Your name").font(.subheadline.weight(.semibold)) }
-            .frame(minHeight: 32)
-            .card(padding: 14)
+        }
         ForEach(RaceDistance.allCases, id: \.self) { distance in
             SelectCard(isOn: draft.distance == distance) { draft.distance = distance } content: {
                 HStack {
-                    Text(distance.name).font(.title3.weight(.semibold))
+                    Text(distance.name).font(.body.weight(.semibold))
                     Spacer()
-                    Text(plan.format.distance(distance.km)).font(.title2.weight(.semibold)).monospacedDigit()
+                    Text(plan.format.distance(distance.km)).monospacedDigit()
                 }
+                .frame(minHeight: 32)
             }
         }
         DatePicker(selection: raceDate, in: (model.today + 21).date() ... (model.today + 730).date(), displayedComponents: .date) {
-            Text("Race day").font(.subheadline.weight(.semibold))
+            Text("Race day").font(.body.weight(.semibold))
         }
         .card(padding: 14)
         HStack(spacing: 14) {
@@ -178,74 +182,105 @@ struct SetupView: View {
     }
 
     @ViewBuilder private var healthStep: some View {
-        Title("Start from what your Watch already knows")
-        Text("With Apple Health connected, your plan begins at your real fitness, and finished workouts tick themselves off.").foregroundStyle(Theme.soft)
-        VStack(alignment: .leading, spacing: 8) {
-            Text("I read").font(.headline)
-            Text("Workouts and their distance, heart rate, resting heart rate, and sleep.").foregroundStyle(Theme.soft)
-            Text("I save").font(.headline)
-            Text("Strength, core and yoga sessions you finish here, so they count towards your rings. Your Watch saves the runs itself.").foregroundStyle(Theme.soft)
-            Text("Health data stays on your iPhone. You can say no to any of it and type your numbers in instead.").font(.footnote).foregroundStyle(Theme.faint)
-        }
-        .font(.subheadline)
-        .card()
-        switch health {
-        case .open, .asking:
-            if !Health.isAvailable { Text("Apple Health isn’t available on this device.").font(.subheadline).note() }
-        case .noPrompt:
-            NoHealthPrompt()
-        case let .found(baseline):
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Found in the last 8 weeks").font(.footnote).foregroundStyle(Theme.faint)
-                Text("\(plan.format.distance(baseline.weeklyKm, whole: true)) a week on average")
-                Text("Longest run: \(plan.format.distance(baseline.longestKm))")
-                if let best = baseline.best { Text("Best run is worth a \(best.reference.rawValue) in \(TrainerCore.Formatter.clock(best.seconds))") }
+        Title("Start from your past runs")
+        if case let .found(baseline) = health {
+            found(baseline)
+        } else {
+            Text("With Apple Health connected, your plan begins at your real fitness, and finished workouts tick themselves off.").foregroundStyle(Theme.soft)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("I read").font(.headline)
+                Text("Workouts with their distance and effort, heart rate, resting heart rate, and sleep.").font(.subheadline).foregroundStyle(Theme.soft)
+                Text("I never save anything to Apple Health.").font(.subheadline.weight(.semibold))
             }
-            .font(.callout.weight(.medium))
             .card()
-        case .nothing:
-            Text("I found no runs from the last 8 weeks. If you did run, check what this app may read in the Settings app, under Privacy & Security, Health. Otherwise, enter your numbers on the next page.").font(.subheadline).note()
+            if health == .nothing {
+                Text("I found no runs from the last 8 weeks. Enter your numbers on the next page.").font(.subheadline).note()
+            } else if !Health.isAvailable {
+                Text("Apple Health isn’t available on this device.").font(.subheadline).note()
+            }
         }
+    }
+
+    @ViewBuilder private func found(_ baseline: Baseline) -> some View {
+        let top = max(1, baseline.weeks.max() ?? 1)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Found in the last 8 weeks").font(.footnote).foregroundStyle(Theme.onSky)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(plan.format.distance(baseline.weeklyKm, whole: true)).font(.system(size: 44, weight: .semibold)).monospacedDigit()
+                        Text("a week").foregroundStyle(Theme.onSky)
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+                MascotView(mood: .cheer, width: 84)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(Array(baseline.weeks.enumerated()), id: \.offset) { week, km in
+                    RoundedRectangle(cornerRadius: 6).fill(week == 7 ? Activity.run.color : Color(hex: 0x8FD3BA)).frame(height: max(3, km / top * 72))
+                }
+            }
+            .frame(height: 72, alignment: .bottom)
+            .accessibilityHidden(true)
+            HStack {
+                Text("8 weeks ago")
+                Spacer()
+                Text("Last week")
+            }
+            .font(.caption).foregroundStyle(Theme.faint).accessibilityHidden(true)
+        }
+        .padding(16)
+        .background(LinearGradient(colors: [Color(hex: 0xC4ECDD), Color(hex: 0xF4FBF8)], startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 20))
+        .shadow(color: Color(hex: 0x0B3B2C).opacity(0.07), radius: 10, y: 5)
+        HStack(spacing: 12) {
+            fact(.long, plan.format.distance(baseline.longestKm), "Longest run")
+            if let pace = baseline.easyPace { fact(.easy, plan.format.pace(pace), "Easy pace") }
+        }
+    }
+
+    private func fact(_ badge: Badge, _ value: String, _ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            BadgeView(badge: badge, size: 36).padding(.bottom, 6)
+            Text(value).font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(name).font(.footnote).foregroundStyle(Theme.faint)
+        }
+        .card()
+        .accessibilityElement(children: .combine)
     }
 
     private func use(_ baseline: Baseline) {
         draft.weeklyKm = min(90, max(10, (baseline.weeklyKm / 5).rounded() * 5))
-        if let best = baseline.best { draft.setEffort(Effort(best.reference, seconds: min(12000, max(780, best.seconds))), from: nil) }
+        guard let pace = baseline.easyPace else { return }
+        let easy = plan.format.stepped(min(660, max(240, pace)), by: 0)
+        draft.setPace(PaceChoice(easy: easy, target: realistic(easy)), from: nil)
     }
 
+    /// The target that fits an easy pace, on the scale the buttons use.
+    private func realistic(_ easy: Double) -> Double { plan.format.stepped(PaceChoice(easy: easy, for: draft.distance).target, by: 0) }
+
     @ViewBuilder private var you: some View {
+        let choice = draft.latestPace
         Title("Where are you now?")
-        Text(isFilled ? "Filled in from Apple Health. Change anything that looks off." : "A rough guess is fine. You can correct it as you train.")
+        Text(isFilled && !choice.isBeginner ? "Filled in from Apple Health. Change anything that looks off." : "A rough guess is fine. You can correct it as you train.")
             .font(.subheadline).foregroundStyle(Theme.soft)
         Choice(options: [(.km, "Kilometers"), (.mi, "Miles")], selection: $draft.unit)
         StepRow(title: "Running per week now", value: plan.format.distance(draft.weeklyKm, whole: true), canLower: draft.weeklyKm > 10, canRaise: draft.weeklyKm < 90) {
             draft.weeklyKm = min(90, max(10, draft.weeklyKm + Double($0) * 5))
         }
-        EffortEditor(effort: Binding { draft.latestEffort } set: { draft.setEffort($0, from: nil) })
-        Choice(title: "Any injury in the last year?", options: Injury.allCases.map { ($0, $0.name) }, selection: $draft.injury)
-        estimate
+        PaceEditor(format: plan.format, distance: draft.distance, choice: Binding { draft.latestPace } set: { draft.setPace($0, from: nil) })
+        if choice.isBeginner {
+            FeelNote()
+        } else {
+            FinishCard(title: "Your finish estimate today", estimate: EstimatePoint(start: choice.estimate(for: draft.distance)))
+            TargetNote(choice: choice, distance: draft.distance)
+        }
     }
 
     private var isFilled: Bool { if case .found = health { true } else { false } }
 
-    private var estimate: some View {
-        let pace = plan.pace(on: plan.start)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Finish estimate today").font(.footnote)
-            Text(TrainerCore.Formatter.hours(pace.finish[0]) + " to " + TrainerCore.Formatter.hours(pace.finish[2])).font(.title.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
-            Text(draft.distance == .full
-                ? "The classic formula says \(TrainerCore.Formatter.hours(pace.formula)), but it runs about 10 minutes too fast for a typical marathoner, so you get a realistic range."
-                : "Based on your recent effort. It tightens as you train.").font(.footnote)
-        }
-        .foregroundStyle(Theme.onDeep)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.deep, in: .rect(cornerRadius: 20))
-    }
-
     private var suggested: PlanKind {
-        if draft.injury != .none, draft.weeklyKm < 20 { return .runWalk }
-        return draft.weeklyKm >= PlanKind.allRound.suggestedMinimum ? .allRound : draft.weeklyKm >= PlanKind.finish.suggestedMinimum ? .finish : .runWalk
+        draft.weeklyKm >= PlanKind.allRound.suggestedMinimum ? .allRound : draft.weeklyKm >= PlanKind.finish.suggestedMinimum ? .finish : .runWalk
     }
 
     @ViewBuilder private var planStep: some View {
@@ -270,17 +305,14 @@ struct SetupView: View {
                 }
             }
         }
-        AmbitionNote(plan: plan)
+        ClimbWarning(plan: plan) { withAnimation { step = .race } }
     }
 
     @ViewBuilder private var mix: some View {
         Title("Build the rest of your week")
-        Text("Choose how often you want each one. I find the days that keep your legs fresh for key runs.").font(.subheadline).foregroundStyle(Theme.soft)
+        Text("How often do you want to exercise besides running? I pick the days.").font(.subheadline).foregroundStyle(Theme.soft)
         MixEditor(plan: plan, mix: Binding { draft.latestMix } set: { draft.setMix($0, from: nil) })
-        HStack(alignment: .top, spacing: 12) {
-            Choice(title: "Strength kit", options: [(.home, "Home"), (.gym, "Gym")], selection: $draft.kit)
-            Choice(title: "Long run", options: [(5, "Sat"), (6, "Sun")], selection: $draft.longRunDay)
-        }
+        Choice(title: "Long run on", options: [(5, "Saturday"), (6, "Sunday")], selection: $draft.longRunDay)
         TypicalWeek(plan: plan, mix: draft.latestMix)
     }
 
@@ -295,57 +327,26 @@ struct SetupView: View {
     private var firstRunDay: Day { (0 ..< 7).map { plan.start + $0 }.first { plan.sessions(on: $0).contains { $0.activity == .run } } ?? plan.start }
 
     @ViewBuilder private var ready: some View {
-        let pace = plan.pace(on: plan.start)
         Title("\(plan.weekCount) weeks to your \(draft.distance.name.lowercased())")
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Finish estimate").font(.footnote).foregroundStyle(Theme.onDeep)
-                Text(TrainerCore.Formatter.hours(pace.finish[0]) + " to " + TrainerCore.Formatter.hours(pace.finish[2])).font(.title.weight(.semibold)).monospacedDigit()
-                Text("Goal pace \(plan.format.pace(pace.goal))").font(.subheadline)
-            }
-            Spacer(minLength: 0)
-            MascotView(mood: .cheer, width: 92)
-        }
-        .foregroundStyle(.white)
-        .padding(16)
-        .background(Theme.deep, in: .rect(cornerRadius: 20))
-        AmbitionNote(plan: plan)
+        if let pace = plan.pace(on: plan.start) { FinishCard(estimate: EstimatePoint(start: pace)) } else { FeelNote() }
         Text("Why this plan suits you").font(.headline)
-        ForEach(plan.reasons, id: \.title) { reason in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(reason.title).font(.subheadline.weight(.semibold))
-                Text(reason.text).font(.subheadline).foregroundStyle(Theme.soft)
-            }
-        }
-        PaceCard(plan: plan, pace: pace)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("The road there").font(.headline)
-            ForEach(plan.phaseRows, id: \.weeks) { row in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(row.weeks).fontWeight(.semibold).frame(width: 104, alignment: .leading)
-                    Text(row.text).foregroundStyle(Theme.soft)
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(plan.reasons, id: \.text) { reason in
+                VStack(alignment: .leading, spacing: 2) {
+                    if let badge = reason.badge { BadgeView(badge: badge, size: 32) } else { Image("Badge/growth").resizable().frame(width: 32, height: 32).accessibilityHidden(true) }
+                    Text(reason.title).font(.headline).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6)
+                    Text(reason.text).font(.caption).foregroundStyle(Theme.soft)
                 }
-                .font(.subheadline)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .card(padding: 12)
+                .accessibilityElement(children: .combine)
             }
         }
-        .card()
+        .fixedSize(horizontal: false, vertical: true)
+        if let pace = plan.pace(on: plan.start) { PaceLadder(format: plan.format, pace: pace) }
+        RoadCard(plan: plan)
         Text("This plan is general advice, not medical advice. If you have a health condition or have not exercised for a while, see a doctor before you start.")
             .font(.footnote).foregroundStyle(Theme.faint)
-    }
-}
-
-/// Warns when the plan has to build up very fast, and is empty when it doesn't.
-struct AmbitionNote: View {
-    let plan: TrainingPlan
-    var body: some View {
-        if let warning = plan.warning {
-            VStack(alignment: .leading, spacing: 5) {
-                Label("This plan is very ambitious", systemImage: "exclamationmark.triangle.fill").font(.headline)
-                Text(warning).font(.subheadline)
-            }
-            .note()
-            .accessibilityElement(children: .combine)
-        }
     }
 }
 
@@ -363,42 +364,10 @@ struct SelectCard<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         Button(action: pick) {
-            content.card()
+            content.card(padding: 14)
                 .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(isOn ? Theme.green : .clear, lineWidth: 2.5) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// A recent race or hard effort, as a distance and a time.
-struct EffortEditor: View {
-    @Binding var effort: Effort
-    var body: some View {
-        Choice(title: "A recent race or hard effort", options: Reference.allCases.map { ($0, $0.rawValue) },
-               selection: Binding { effort.reference } set: { effort = effort.converted(to: $0) })
-        StepRow(title: "Finish time", value: TrainerCore.Formatter.clock(effort.seconds), canLower: effort.seconds > 780, canRaise: effort.seconds < 12000) {
-            effort.seconds = min(12000, max(780, effort.seconds + Double($0) * effort.reference.step))
-        }
-    }
-}
-
-struct PaceCard: View {
-    let plan: TrainingPlan
-    let pace: Pace
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Your training paces").font(.headline)
-            row("Easy and long runs", plan.format.pace(pace.easy))
-            row("Goal pace", plan.format.pace(pace.goal))
-            row("Threshold", plan.format.pace(pace.threshold))
-            row("Intervals", plan.format.pace(pace.interval))
-        }
-        .card()
-    }
-
-    private func row(_ name: String, _ value: String) -> some View {
-        LabeledContent { Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.ink) } label: { Text(name).foregroundStyle(Theme.soft) }
-            .font(.subheadline)
     }
 }

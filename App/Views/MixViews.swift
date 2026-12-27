@@ -8,11 +8,11 @@ struct MixEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("Strength", .strength, \.strength, "20 to 45 min")
+            row(.strength, .strength, \.strength)
             Divider()
-            row("Core", .core, \.core, "15 min")
+            row(.core, .core, \.core)
             Divider()
-            row("Yoga and mobility", .yoga, \.yoga, "15 to 25 min")
+            row(.yoga, .yoga, \.yoga)
         }
         .card(padding: 14)
         HStack(spacing: 12) {
@@ -23,13 +23,13 @@ struct MixEditor: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func row(_ name: String, _ role: Role, _ key: WritableKeyPath<Mix, Int>, _ length: String) -> some View {
-        let count = mix[keyPath: key], limit = Mix.limits[keyPath: key]
+    private func row(_ role: Role, _ badge: Badge, _ key: WritableKeyPath<Mix, Int>) -> some View {
+        let name = role.activity.name, count = mix[keyPath: key], limit = Mix.limits[keyPath: key]
         let days = plan.days(of: role, in: mix)
-        let detail = count == 0 ? "Not in your plan" : count == 7 ? "Every day" : days.map { Day.names[$0] }.joined(separator: ", ") + (count > 3 ? "" : ", " + length)
+        let detail = count == 0 ? "Not in your plan" : count == 7 ? "Every day" : days.map { Day.names[$0] }.joined(separator: ", ")
         func change(_ by: Int) { withAnimation { mix[keyPath: key] = min(limit, max(0, count + by)) } }
         return HStack(spacing: 10) {
-            Capsule().fill(role.activity.color).frame(width: 9, height: 40)
+            BadgeView(badge: badge, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.body.weight(.semibold))
                 Text(detail).font(.footnote).foregroundStyle(Theme.faint)
@@ -94,7 +94,7 @@ struct MixSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Title("Strength, core and yoga")
-                    Text("Choose how often you want each one. I find the days that keep your legs fresh for key runs.").font(.subheadline).foregroundStyle(Theme.soft)
+                    Text("How often do you want to exercise besides running? I pick the days.").font(.subheadline).foregroundStyle(Theme.soft)
                     MixEditor(plan: trainer.plan, mix: $mix)
                     TypicalWeek(plan: trainer.plan, mix: mix)
                     if trainer.stage != .waiting {

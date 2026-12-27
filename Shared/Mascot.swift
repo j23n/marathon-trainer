@@ -1,7 +1,7 @@
 import SwiftUI
 import TrainerCore
 
-/// The trainer's face. To swap the animal, replace the pictures in Assets.xcassets/Mascot, one for each
+/// The trainer's face. To swap the animal, replace the pictures in Shared.xcassets/Mascot, one for each
 /// `Mood` plus `face`, and change these three lines. Nothing else in the app names it.
 enum Mascot {
     static let name = "Tempo"
@@ -25,6 +25,20 @@ enum Mascot {
     }
 }
 
+/// The mascot standing still, for widgets and pictures.
+struct MascotImage: View {
+    let mood: Mood
+    var width: CGFloat = 150
+
+    var body: some View {
+        Image("Mascot/\(mood.rawValue)")
+            .resizable()
+            .scaledToFit()
+            .frame(width: width)
+            .accessibilityLabel(Mascot.description(mood))
+    }
+}
+
 struct MascotView: View {
     let mood: Mood
     var width: CGFloat = 150
@@ -33,15 +47,11 @@ struct MascotView: View {
     private var jumps: Bool { mood == .run || mood == .cheer }
 
     var body: some View {
-        Image("Mascot/\(mood.rawValue)")
-            .resizable()
-            .scaledToFit()
-            .frame(width: width)
+        MascotImage(mood: mood, width: width)
             .phaseAnimator(still ? [0.0] : [0.0, 1.0]) { view, phase in
                 view.offset(y: jumps ? -5 * phase : 0)
                     .scaleEffect(y: jumps ? 1 : 1 + 0.012 * phase, anchor: .bottom)
             } animation: { _ in .easeInOut(duration: jumps ? 0.7 : 2.2) }
-            .accessibilityLabel(Mascot.description(mood))
     }
 }
 

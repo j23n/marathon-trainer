@@ -119,6 +119,9 @@ public struct PaceChoice: Codable, Hashable, Sendable {
         !isBeginner && target * distance.km < estimate(for: distance).finish[0] - 1
     }
 
+    /// The paces training starts with, or `nil` for a beginner.
+    public func pace(for distance: RaceDistance) -> Pace? { fitness(for: distance).map { Pace($0, for: distance) } }
+
     /// What training starts from. It never follows a target that is too fast, because every run would be too hard.
     func fitness(for distance: RaceDistance) -> Fitness? {
         if isBeginner { return nil }

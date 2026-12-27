@@ -1,8 +1,7 @@
-import Charts
 import SwiftUI
 import TrainerCore
 
-/// The weekly review: how it went, how the estimate moved, and one suggestion.
+/// The weekly review: how it went, how the target moved, and one suggestion.
 struct ProgressPage: View {
     @Environment(AppModel.self) private var model
     @State private var bar: Int?
@@ -22,33 +21,37 @@ struct ProgressPage: View {
     private var empty: some View {
         VStack(spacing: 16) {
             SkyHeader(mood: .wave, small: "Your progress", title: "Your first week is still ahead", text: "I will have something to show you after your first session.")
-            Text("Once you have trained, this shows how your finish estimate moves and whether running, strength and mobility stay in balance.")
+            Text("Once you have trained, this shows how your finish estimate moves and whether running, strength and yoga stay in balance.")
                 .font(.subheadline).foregroundStyle(Theme.soft).card().padding(.horizontal, 20)
         }
     }
 
     private func history(_ trainer: Trainer) -> some View {
         let week = trainer.finishedWeek, review = trainer.review(week ?? 0), estimates = trainer.estimates
-        let gain = estimates[0].middle - estimates[estimates.count - 1].middle
-        let title = week == nil ? "Your first week" : gain >= 60 ? "\(Int(gain / 60)) min faster than week 1" : gain <= -60 ? "A more careful target" : "Steady as planned"
+        let isSlower = week.flatMap { trainer.targetMove(after: $0) }.map { $0.to.goal > ($0.from?.goal ?? .infinity) } == true
+        let isGood = (review.done[.run] ?? 1) >= 0.8 && !isSlower
         return VStack(spacing: 14) {
-            SkyHeader(mood: (review.done[.run] ?? 1) >= 0.5 ? .cheer : .ready, small: week.map { "Review of week \($0 + 1)" } ?? "Week 1 so far", title: title,
-                      text: week == nil ? "Your first review comes on Monday." : review.summary)
+            SkyHeader(mood: isGood && week != nil ? .cheer : .ready, small: week.map { "Review of week \($0 + 1)" } ?? "Week 1 so far", title: week == nil ? "Your first week" : review.title,
+                      text: week == nil ? "Your first review comes on Monday." : review.text)
             VStack(spacing: 14) {
-                if let suggestion = review.suggestion, trainer.log.answers[review.week] == nil {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("\(Text("My suggestion: ").fontWeight(.semibold))\(suggestion.text)").font(.subheadline)
-                        HStack {
-                            Button(suggestion.accept) { withAnimation { model.answer(review, accept: true) } }.buttonStyle(.main)
-                            Button(suggestion.decline) { withAnimation { model.answer(review, accept: false) } }.buttonStyle(.side)
-                        }
-                    }
-                    .note()
-                } else if let answer = trainer.log.answers[review.week] {
+                if let answer = trainer.log.answers[review.week] {
                     Text(answer ? "Done. Your plan is changed from this week on." : "Understood. Your plan stays as it is.").font(.subheadline).note()
+                } else if let offer = review.offer {
+                    OfferCard(offer: offer, format: trainer.format) { accept in withAnimation { model.answer(review, accept: accept) } }
+                }
+                if let week, trainer.log.keptPaces.contains(week + 1), let pace = trainer.pace {
+                    Text("Understood. Your target stays at \(trainer.format.pace(pace.goal)).").font(.subheadline).note()
+                } else if let week, let move = trainer.targetMove(after: week) {
+                    MoveCard(move: move, trainer: trainer) { withAnimation { model.keepTarget(from: move.week) } }
                 }
                 rings(review)
-                estimate(estimates)
+                if let now = estimates.last {
+                    FinishCard(estimate: now, start: estimates.first?.middle) {
+                        Funnel(points: estimates, trainer: trainer).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 14).background(.white)
+                    }
+                } else {
+                    FeelNote()
+                }
                 if week != nil { weeks(trainer) }
             }
             .padding(.horizontal, 20)
@@ -86,48 +89,6 @@ struct ProgressPage: View {
         .card()
     }
 
-    private func estimate(_ points: [EstimatePoint]) -> some View {
-        let last = points[points.count - 1], gain = points[0].middle - last.middle
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Your finish estimate").font(.footnote).foregroundStyle(Theme.faint)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(TrainerCore.Formatter.hours(last.middle)).font(.system(size: 40, weight: .semibold)).monospacedDigit()
-                Text(TrainerCore.Formatter.hours(last.low) + " to " + TrainerCore.Formatter.hours(last.high)).font(.footnote).foregroundStyle(Theme.faint)
-                Spacer()
-                if gain >= 60 {
-                    Text("\(Int(gain / 60)) min faster").font(.footnote.weight(.semibold)).foregroundStyle(Color(hex: 0x00573F))
-                        .padding(.horizontal, 10).padding(.vertical, 5).background(Theme.note, in: .capsule)
-                }
-            }
-            if points.count > 1 {
-                let low = points.map(\.low).min() ?? 0, high = points.map(\.high).max() ?? 1
-                Chart(points) { point in
-                    // Turned around, so that up is faster.
-                    AreaMark(x: .value("Week", point.week), yStart: .value("Slow", -point.high), yEnd: .value("Fast", -point.low)).foregroundStyle(Activity.run.color.opacity(0.18))
-                    LineMark(x: .value("Week", point.week), y: .value("Estimate", -point.middle)).foregroundStyle(Activity.run.color).lineStyle(.init(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-                    if point.id == last.id { PointMark(x: .value("Week", point.week), y: .value("Estimate", -point.middle)).foregroundStyle(Activity.run.color).symbolSize(110) }
-                }
-                .chartYScale(domain: -high - 60 ... -low + 60)
-                .chartXAxis(.hidden)
-                .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                        AxisGridLine()
-                        AxisValueLabel { if let seconds = value.as(Double.self) { Text(TrainerCore.Formatter.hours(-seconds)) } }
-                    }
-                }
-                .frame(height: 140)
-                HStack {
-                    Text("At the start: \(TrainerCore.Formatter.hours(points[0].middle))")
-                    Spacer()
-                    Text("Now: \(TrainerCore.Formatter.hours(last.middle))")
-                }
-                .font(.footnote).foregroundStyle(Theme.faint)
-            }
-            Text("Higher is faster. It moves when a recorded run beats the effort your paces come from, and the range narrows with every week you run as planned.").font(.footnote).foregroundStyle(Theme.faint)
-        }
-        .card()
-    }
-
     private func weeks(_ trainer: Trainer) -> some View {
         let count = (trainer.finishedWeek ?? 0) + 1, picked = min(bar ?? count - 1, count - 1)
         let planned = (0 ..< count).map(trainer.plannedKm), done = (0 ..< count).map(trainer.doneKm)
@@ -155,4 +116,117 @@ struct ProgressPage: View {
         }
         .card()
     }
+}
+
+/// Tells a beginner when their paces and finish time come.
+struct FeelNote: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            MascotView(mood: .ready, width: 76)
+            Text("No pace needed. You run by feel at first. After two weeks I work out your paces and a finish time from your runs.").font(.subheadline)
+        }
+        .note()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A name with its old value crossed out and the new one next to it.
+private struct ChangeRow: View {
+    let change: Offer.Change
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(change.name).foregroundStyle(Theme.soft).frame(maxWidth: .infinity, alignment: .leading)
+            Text(change.from).foregroundStyle(Theme.faint).strikethrough()
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(hex: 0x8A938F))
+            Text(change.to).font(.headline).frame(minWidth: 52, alignment: .trailing)
+        }
+        .font(.subheadline).monospacedDigit()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(change.name)
+        .accessibilityValue("\(change.to) instead of \(change.from)")
+    }
+}
+
+/// The mascot's face with a heading, then white room for the details, then buttons.
+private struct AdviceCard<Details: View, Buttons: View>: View {
+    let small: String
+    let title: String
+    @ViewBuilder let details: Details
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                MascotFace(size: 40)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(small).font(.footnote).foregroundStyle(Theme.faint)
+                    Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) { details }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white, in: .rect(cornerRadius: 16))
+            buttons
+        }
+        .note()
+    }
+}
+
+/// A change to the plan that waits for a yes.
+private struct OfferCard: View {
+    let offer: Offer
+    let format: TrainerCore.Formatter
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        AdviceCard(small: "My suggestion", title: offer.title) {
+            if let text = offer.text { Text(text).font(.subheadline).foregroundStyle(Theme.soft) }
+            if let ran = offer.ran, let planned = offer.planned {
+                HStack {
+                    Text("Last two weeks").foregroundStyle(Theme.soft)
+                    Spacer()
+                    Text("\(format.number(ran)) of \(format.distance(planned, whole: true))").fontWeight(.semibold)
+                }
+                .font(.subheadline)
+                GeometryReader { area in
+                    Capsule().fill(Color(hex: 0xCDEBDF))
+                    Capsule().fill(Activity.run.color).frame(width: area.size.width * min(1, ran / max(1, planned)))
+                }
+                .frame(height: 10)
+                .accessibilityHidden(true)
+            }
+            ForEach(offer.changes) { ChangeRow(change: $0) }
+            if let caution = offer.caution {
+                Label(caution, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color(hex: 0x7A3B0B))
+            }
+        } buttons: {
+            HStack {
+                Button(offer.accept) { answer(true) }.buttonStyle(.main)
+                Button(offer.decline) { answer(false) }.buttonStyle(.side)
+            }
+        }
+    }
+}
+
+/// How the target pace moved by itself, with a way to keep the old one.
+private struct MoveCard: View {
+    let move: TargetMove
+    let trainer: Trainer
+    let keep: () -> Void
+
+    var body: some View {
+        let format = trainer.format, km = trainer.settings.distance.km
+        AdviceCard(small: move.from == nil ? "Your first target" : "Your target moved", title: format.pace(move.to.goal)) {
+            Text(move.reason).font(.subheadline).foregroundStyle(Theme.soft)
+            if let from = move.from {
+                ChangeRow(change: .init(name: "Target pace", from: short(from.goal), to: short(move.to.goal)))
+                ChangeRow(change: .init(name: "Finish", from: TrainerCore.Formatter.hours(from.goal * km), to: TrainerCore.Formatter.hours(move.to.goal * km)))
+            }
+        } buttons: {
+            if let from = move.from { Button("Keep " + format.pace(from.goal), action: keep).buttonStyle(.side) }
+        }
+    }
+
+    private func short(_ pace: Double) -> String { trainer.format.pace(pace).components(separatedBy: " ")[0] }
 }
