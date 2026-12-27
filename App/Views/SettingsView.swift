@@ -120,15 +120,21 @@ struct SettingsView: View {
 
     @ViewBuilder private func health(_ trainer: Trainer) -> some View {
         if model.hasAnsweredHealth {
-            SwitchRow(title: "Save sessions to Apple Health", detail: "Strength, core and yoga you finish here, at their planned length", isOn: binding(\.saveToHealth, trainer))
+            SwitchRow(title: "Save sessions to Apple Health", detail: "Strength, core and yoga you finish here, at their planned length", isOn: Binding { trainer.settings.saveToHealth && model.canSaveToHealth } set: { on in model.update { $0.saveToHealth = on } })
+                .disabled(!model.canSaveToHealth)
+            if !model.canSaveToHealth {
+                Text("Saving is off, because this app may not save workouts. To allow it, open the Settings app, then Privacy & Security, Health, and choose this app.").font(.footnote).foregroundStyle(Theme.faint)
+            }
             Text("You choose what this app may read in the Health app, under your profile, Apps.").font(.footnote).foregroundStyle(Theme.faint)
         } else {
-            Button("Connect Apple Health") {
+            Button {
                 isBusy = true
                 Task {
                     hadNoPrompt = await model.connectHealth() == .noPrompt
                     isBusy = false
                 }
+            } label: {
+                BusyLabel(title: "Connect Apple Health", isBusy: isBusy)
             }
             .buttonStyle(.side).disabled(isBusy || !Health.isAvailable)
             if hadNoPrompt { NoHealthPrompt() }
