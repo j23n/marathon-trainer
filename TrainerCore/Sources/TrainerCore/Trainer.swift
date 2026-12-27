@@ -6,13 +6,18 @@ public struct Trainer: Sendable {
     public var log: TrainingLog
     public let today: Day
     public let plan: TrainingPlan
+    /// How the target pace changed so far, oldest first.
+    public let targetMoves: [TargetMove]
     public var format: Formatter { plan.format }
 
     public init(_ settings: PlanSettings, log: TrainingLog, today: Day) {
         self.settings = settings
         self.log = log
         self.today = today
-        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks, rebuilds: log.rebuilds)
+        let start = TrainingPlan(settings)
+        let tracker = TargetTracker(settings, log: log, plan: start, today: today)
+        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks, rebuilds: log.rebuilds, paceSteps: tracker.steps)
+        targetMoves = tracker.moves
     }
 
     public enum Stage: Sendable, Equatable { case waiting, training, raceDay, finished }
@@ -52,7 +57,7 @@ public struct Trainer: Sendable {
         for step in 1 ... 7 {
             let next = day + step, sessions = sessions(on: next)
             if !sessions.isEmpty {
-                return Day.fullNames[next.weekday] + ", " + Formatter.list(sessions.map { $0.line(format) })
+                return Day.fullNames[next.weekday] + ", " + Formatter.list(sessions.map { $0.text(format) })
             }
         }
         return "Nothing more. Enjoy the rest."
@@ -87,7 +92,8 @@ public struct Trainer: Sendable {
         guard let first = sessions.first else { return "Rest day. Let your body catch up." }
         if first.isRace { return "You are ready. Start slowly." }
         if day < today { return "This one was left open. That is fine, the week still works." }
-        guard sessions.contains(where: { $0.role.isKey }) else { return "Keep it easy. That is the point." }
+        guard let key = sessions.first(where: \.role.isKey) else { return "Keep it easy. That is the point." }
+        if isDone(key) { return "The hard part is done. Well run." }
         if day == today, let sleep = body?.sleep {
             if sleep.verdict == .more { return "You slept well, so today suits hard work." }
             if sleep.verdict == .less { return "That was a short night. Tell me if you feel it and I will adjust." }
@@ -101,15 +107,9 @@ public struct Trainer: Sendable {
         return "You ran \(format.distance(km)) in \(Int((run.seconds / 60).rounded())) min, \(format.pace(pace))"
     }
 
-    public func line(on day: Day) -> String {
-        let lead = switch log.feeling(on: day) {
-        case .tired: "You told me you were tired, so today is shorter and easier. "
-        case .ache: "You reported a mild ache, so today is flat, easy and shorter. "
-        case .pain: "No running or strength today because of the pain you reported. "
-        case .short: "This is the short version you asked for. "
-        case .good: ""
-        }
-        if let first = sessions(on: day).first { return lead + first.why }
+    /// What a day without sessions is for.
+    public func restText(on day: Day) -> String {
+        if log.feeling(on: day) == .pain { return "No running or strength today. If the pain has not settled in two or three days, see a physio or doctor." }
         if day < plan.start { return "Until then, keep your current routine." }
         if day > plan.raceDay { return "The plan is finished. Walk, sleep and eat well this week." }
         return "No training today. Your body adapts to the work while you rest, so this day is part of the plan."
@@ -120,8 +120,10 @@ public struct Trainer: Sendable {
     public struct Proposal: Sendable, Equatable {
         public let title: String
         public let why: String
-        public let planned: [String]
-        public let instead: [String]
+        public let planned: [Line]
+        public let instead: [Line]
+        /// The same in one short line, for a notification.
+        public let short: String
     }
 
     /// What would change today. Nothing does until the person accepts.
@@ -130,16 +132,17 @@ public struct Trainer: Sendable {
         guard !open.isEmpty else { return nil }
         var changed = self
         changed.log.feelings[day.number] = feeling
-        let instead = changed.sessions(on: day).filter { !isDone($0) }.map { $0.line(format) }
+        let instead = changed.sessions(on: day).filter { !isDone($0) }
         let (title, why): (String, String)
         switch feeling {
         case .good: return nil
-        case .tired: (title, why) = ("Shorter and easier today", "One reduced day does not cost you fitness. Pushing through tiredness often costs you the rest of the week.")
+        case .tired: (title, why) = ("Shorter and easier today", "An easier day now keeps the rest of your week on track.")
         case .ache: (title, why) = ("Easy, flat and shorter", "Hills and speed load the area most, so I take those out. Stop if the ache gets worse while you run. If it is still there in three days, make the week easier.")
         case .pain: (title, why) = ("No running today", "Pain that changes how you move needs rest first. If it has not settled in two or three days, see a physio or doctor before running again.")
         case .short: (title, why) = ("The short version", "Keeping the habit matters more than the full distance. I will not move the rest to another day.")
         }
-        return Proposal(title: title, why: why, planned: open.map { $0.line(format) }, instead: instead.isEmpty ? ["Rest"] : instead)
+        return Proposal(title: title, why: why, planned: open.map { $0.line(format) }, instead: instead.isEmpty ? [.rest] : instead.map { $0.line(format) },
+                        short: (instead.first?.text(format) ?? "Rest") + ", instead of \(open[0].title).")
     }
 
     /// Pain or an ache reported in the last two days, when today has no answer yet.
@@ -163,12 +166,12 @@ public struct Trainer: Sendable {
     }
 
     public func response(to completion: Completion) -> Response? {
-        guard let gap = completion.gap else { return nil }
+        guard let gap = log.gap(of: completion) else { return nil }
         if gap >= 2 {
-            return Response(title: "Harder than I intended", text: "One hard day can be sleep, heat or a busy week. I am keeping the plan. If the next run feels the same, I will suggest slower paces in your weekly review.", mood: .tired)
+            return Response(title: "Harder than I intended", text: "One hard day can be sleep, heat or a busy week. I am keeping the plan. If the next run feels the same, I lower your target a little.", mood: .tired)
         }
         if gap <= -2 {
-            return Response(title: "You had more in reserve", text: "That is a good sign. I will not raise anything on one session. If the next two runs feel this easy, I will suggest faster paces in your weekly review.", mood: .cheer)
+            return Response(title: "You had more in reserve", text: "That is a good sign. I will not raise anything on one session. If the next two runs feel this easy, I raise your target.", mood: .cheer)
         }
         return Response(title: "Right where it should be", text: "Effort and plan match, so nothing changes. This is how fitness builds: ordinary sessions, done as intended.", mood: .cheer)
     }
@@ -179,7 +182,7 @@ public struct Trainer: Sendable {
     public mutating func take(_ workouts: [RecordedWorkout]) -> [String] {
         var ticked: [String] = []
         for workout in workouts { log.workouts[workout.id] = workout }
-        var used = Set(log.completions.values.flatMap { [$0.workoutID, $0.savedID].compactMap(\.self) }).union(log.ignored)
+        var used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
         for workout in workouts.sorted(by: { ($0.day, $0.id.uuidString) < ($1.day, $1.id.uuidString) }) where !used.contains(workout.id) {
             guard workout.day >= firstDay || workout.sessionID != nil, workout.day <= today else { continue }
             let named = workout.sessionID.flatMap { session(id: $0) }.flatMap { isDone($0) || $0.activity != workout.activity ? nil : $0 }
@@ -202,7 +205,8 @@ public struct Trainer: Sendable {
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
         let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
         guard workout.activity == .run else {
-            return open.first { workout.seconds >= Double($0.minutes) * 60 * 0.5 }
+            // Strength, core and yoga have no length of their own, but a few seconds were a mistake.
+            return workout.seconds >= 300 ? open.first : nil
         }
         guard let km = workout.km else { return nil }
         // Running for the bus shouldn't count as the long run.
@@ -212,10 +216,10 @@ public struct Trainer: Sendable {
     /// Gives runs that were ticked by hand the recording that arrived later.
     public mutating func attach() {
         var used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
-        for (id, completion) in log.completions.sorted(by: { $0.key < $1.key }) where completion.workoutID == nil && completion.savedID == nil {
+        for (id, completion) in log.completions.sorted(by: { $0.key < $1.key }) where completion.workoutID == nil {
             let match = log.workouts.values.first {
                 !used.contains($0.id) && $0.activity == completion.activity && $0.day == completion.day
-                    && ($0.activity != .run || ($0.km ?? 0) >= (completion.km ?? 0) * 0.5)
+                    && ($0.activity == .run ? ($0.km ?? 0) >= (completion.km ?? 0) * 0.5 : $0.seconds >= 300)
             }
             guard let match else { continue }
             log.completions[id]?.workoutID = match.id
@@ -301,7 +305,56 @@ extension Trainer {
         let km = log.km(from: today - 6, through: today)
         // Before and early in the plan, the usual week is the measure.
         let aim = stage == .training && plan.week(of: today) > 0 ? plan.km(week - (today.weekday < 4 ? 1 : 0)) : settings.weeklyKm
-        let share = aim > 0 ? km / aim : 0
-        return (km, share, share < 0.7 ? "Less than planned" : share > 1.25 ? "More than planned" : "A good amount")
+        var share = aim > 0 ? km / aim : 0
+        if stage == .training, plan.week(of: today) == 0 {
+            // The first long run is still ahead, so running all that was due until yesterday is enough.
+            let due = (0 ..< today - plan.start).flatMap { sessions(on: plan.start + $0) }.reduce(0) { $0 + ($1.km ?? 0) }
+            if due > 0 { share = max(share, min(1, log.km(from: plan.start, through: today) / due)) }
+        }
+        return (km, share, stage == .raceDay ? "Fresh for today" : share < 0.7 ? "Less than planned" : share > 1.25 ? "More than planned" : "A good amount")
+    }
+}
+
+// MARK: The race
+
+/// How the race went, once it was recorded.
+public struct RaceResult: Sendable, Equatable {
+    public let seconds: Double
+    /// Seconds per km.
+    public let pace: Double
+    /// Seconds slower than planned, below 0 when it was faster. `nil` without a planned time.
+    public let difference: Double?
+
+    /// "a minute faster than we planned"
+    public var comparison: String? {
+        guard let difference else { return nil }
+        let minutes = Int((abs(difference) / 60).rounded())
+        if minutes == 0 { return "just as we planned" }
+        let amount = minutes == 1 ? "a minute" : minutes < 60 ? "\(minutes) minutes" : Formatter.hours(abs(difference)) + " hours"
+        return amount + (difference < 0 ? " faster" : " slower") + " than we planned"
+    }
+
+    /// What the two halves say about the pacing.
+    public static func pacing(first: Double, second: Double) -> String {
+        if second < first { return "You started slowly and finished faster. Exactly right." }
+        if second < first * 1.05 { return "Two even halves. That is well paced." }
+        return "The second half was hard work, and you kept going."
+    }
+}
+
+extension Trainer {
+    /// The race, whether it's done or not.
+    public var race: Session? { sessions(on: plan.raceDay).first(where: \.isRace) }
+
+    /// `nil` while the race isn't done, and when it was ticked off without a recording.
+    public var raceResult: RaceResult? {
+        guard let id = race.flatMap({ log.completions[$0.id]?.workoutID }), let run = log.workouts[id], let pace = run.pace else { return nil }
+        let planned = plan.pace(on: plan.raceDay).map { $0.goal * settings.distance.km }
+        return RaceResult(seconds: run.seconds, pace: pace, difference: planned.map { run.seconds - $0 })
+    }
+
+    /// Everything done from the first day to the race.
+    public var totals: (weeks: Int, km: Double, sessions: Int) {
+        (plan.weekCount, log.km(from: firstDay, through: plan.raceDay), log.completions.values.filter { $0.day <= plan.raceDay }.count)
     }
 }

@@ -10,7 +10,7 @@ SCHEME := MarathonTrainer
 PLATFORMS := ios
 SWIFT_PACKAGES := TrainerCore
 # The folders, whose dates change when a file comes or goes, because the project lists each file.
-PROJECT_INPUTS := Config/Project.xcconfig $(shell find App AppTests -name '*.xcassets' -prune -o -type d -print)
+PROJECT_INPUTS := Config/Project.xcconfig $(shell find App Shared Widgets AppTests -name '*.xcassets' -prune -o -type d -print)
 
 include .apple-ci/apple.mk
 

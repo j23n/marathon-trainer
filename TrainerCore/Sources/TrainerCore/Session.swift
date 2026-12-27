@@ -7,7 +7,7 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
         case .run: "Run"
         case .strength: "Strength"
         case .core: "Core"
-        case .yoga: "Yoga and mobility"
+        case .yoga: "Yoga"
         }
     }
 }
@@ -15,7 +15,9 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
 /// The place a session has in its week. Its raw value is part of the session's id, so never change one.
 public enum Role: String, Codable, Sendable {
     case long = "l", quality = "q", goalPace = "g", easy = "e", recovery = "r"
-    case strength = "s", core = "c", yoga = "y", gentle = "p"
+    case strength = "s", core = "c", yoga = "y"
+    /// No longer planned, but older logs can hold one.
+    case gentle = "p"
 
     public var short: String {
         switch self {
@@ -40,11 +42,21 @@ public enum Role: String, Codable, Sendable {
     public var isKey: Bool { self == .long || self == .quality || self == .goalPace }
 }
 
-public struct Exercise: Hashable, Sendable {
-    public var name: String
-    public var cue: String
-    public var sets: Int
-    public var amount: String
+/// The picture that stands for a kind of session.
+public enum Badge: String, CaseIterable, Sendable {
+    case intervals, hills, threshold, goal, easy, long, race, strength, core, yoga, rest
+}
+
+/// A session, or a rest day, in one line of a list.
+public struct Line: Hashable, Sendable {
+    public var badge: Badge
+    public var text: String
+    public static let rest = Line(badge: .rest, text: "Rest")
+
+    public init(badge: Badge, text: String) {
+        self.badge = badge
+        self.text = text
+    }
 }
 
 public struct Step: Hashable, Sendable {
@@ -56,21 +68,16 @@ public struct Step: Hashable, Sendable {
     }
 }
 
-/// How hard a session should feel, and what to do when it goes badly.
+/// How hard a run should feel, from 1 to 10.
 public struct Guide: Hashable, Sendable {
     public var effort: Int
     public var feeling: String
-    public var fallback: String
 
-    static let easy = Guide(effort: 3, feeling: "You can speak in full sentences the whole way.", fallback: "If your breathing gets short, slow down or walk for a minute. Too slow is not a problem today.")
-    static let long = Guide(effort: 4, feeling: "Comfortable at the start, steady work by the end.", fallback: "If your stride changes or something starts to hurt, cut it short. A shorter long run still counts.")
-    static let hard = Guide(effort: 8, feeling: "Hard, but your last repeat looks like your first.", fallback: "If two repeats in a row fall apart, stop there and jog home. You have done the useful part.")
-    static let goal = Guide(effort: 6, feeling: "Controlled. You could say a short sentence.", fallback: "If goal pace feels like racing, ease off by 10 seconds and tell me afterwards. I will check the target.")
-    static let strength = Guide(effort: 7, feeling: "You finish each set with two or three good reps left.", fallback: "Muscles working hard is fine. Sharp or joint pain is not, so skip that move and tell me.")
-    static let core = Guide(effort: 5, feeling: "Steady tension, normal breathing.", fallback: "If your lower back takes over, shorten the move or do fewer reps.")
-    static let yoga = Guide(effort: 2, feeling: "A stretch, never a strain.", fallback: "Skip any position that pinches.")
-    static let gentle = Guide(effort: 1, feeling: "Easy and pain-free.", fallback: "Stop if it hurts.")
-    static let race = Guide(effort: 9, feeling: "Easy at first, honest work by the end.", fallback: "If it goes wrong, slow down early and walk through the drink stations. Finishing is the goal.")
+    static let easy = Guide(effort: 3, feeling: "You can speak in full sentences the whole way.")
+    static let long = Guide(effort: 4, feeling: "Comfortable at the start, steady work by the end.")
+    static let hard = Guide(effort: 8, feeling: "Hard, but your last repeat looks like your first.")
+    static let goal = Guide(effort: 6, feeling: "Controlled. You could say a short sentence.")
+    static let race = Guide(effort: 9, feeling: "Easy at first, honest work by the end.")
 }
 
 /// A run in steps a watch can follow.
@@ -117,24 +124,25 @@ public struct Session: Identifiable, Hashable, Sendable {
     public let role: Role
     public var activity: Activity
     public var title: String
-    /// Runs only.
+    public var badge: Badge
+    /// Strength, core and yoga are only names. What the person does then is up to them, so the rest is for runs.
     public var km: Double?
-    public var minutes: Int
+    public var minutes: Int?
     public var target: String?
-    public var why: String
+    public var goal: String?
     public var steps: [Step] = []
-    public var exercises: [Exercise] = []
     public var shape: [Stretch] = []
-    public var guide: Guide
+    public var guide: Guide?
     public var isRace = false
     public var watch: WatchWorkout?
 
-    public func size(_ format: Formatter) -> String { km.map { format.distance($0) } ?? "\(minutes) min" }
-    /// "Hills, 6 km"
-    public func line(_ format: Formatter) -> String { title + ", " + size(format) }
+    /// "Hills, 6 km", or just "Core"
+    public func text(_ format: Formatter) -> String { title + (km.map { ", " + format.distance($0) } ?? "") }
+    public func line(_ format: Formatter) -> Line { Line(badge: badge, text: text(format)) }
     /// "6 km, about 40 min"
-    public func summary(_ format: Formatter) -> String {
-        km == nil ? size(format) : size(format) + ", about \(minutes) min"
+    public func summary(_ format: Formatter) -> String? {
+        guard let km else { return nil }
+        return format.distance(km) + (minutes.map { ", about " + Formatter.duration($0) } ?? "")
     }
 }
 

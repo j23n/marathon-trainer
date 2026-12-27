@@ -5,6 +5,7 @@ struct TodayView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [String] = []
     @State private var sheet: Sheet?
+    @State private var replans = false
 
     enum Sheet: Identifiable {
         case review(String), settings, checkIn(Feeling?), doToday(Session, Trainer.BringForward)
@@ -33,69 +34,102 @@ struct TodayView: View {
                         case let .doToday(session, offer): DoTodaySheet(session: session, offer: offer)
                         }
                     }
+                    .fullScreenCover(isPresented: $replans) { SetupView(replacing: trainer) }
+                    .onChange(of: model.link, initial: true) { follow() }
+                    #if DEBUG
+                    .onAppear { if Demo.opensSettings { sheet = .settings } }
+                    #endif
             }
         }
     }
 
+    /// Shows what a notification or a widget was tapped for.
+    private func follow() {
+        guard let link = model.link else { return }
+        model.link = nil
+        path = []
+        switch link {
+        case let .session(id): path = [id]
+        case let .review(id): sheet = .review(id)
+        }
+    }
+
     private func page(_ trainer: Trainer) -> some View {
-        let day = model.shownDay, sessions = trainer.sessions(on: day)
-        let mood = trainer.mood(on: day)
+        let day = model.shownDay
+        let isOver = day == trainer.plan.raceDay && trainer.race.map(trainer.isDone) == true
         return ScrollView {
-            VStack(spacing: 14) {
-                SkyHeader(sky: mood == .rest ? .dusk : mood == .tired || mood == .ache ? .warm : .mint, mood: mood,
-                          small: day.text(.full), title: greeting(trainer, day), text: trainer.verdict(on: day, body: model.body))
-                VStack(spacing: 14) {
-                    WeekStrip(trainer: trainer)
-                    if let backup = model.foundBackup { BackupCard(backup: backup) }
-                    if day == trainer.today, let complaint = trainer.openComplaint {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(complaint).font(.subheadline)
-                            HStack {
-                                Button("Better now") { model.setFeeling(.good, on: day) }.buttonStyle(.side)
-                                Button("Still there") { sheet = .checkIn(nil) }.buttonStyle(.side)
-                            }
-                        }
-                        .note()
-                    }
-                    if let first = sessions.first {
-                        HeroCard(session: first, trainer: trainer, line: trainer.line(on: day), open: { path.append(first.id) },
-                                 rate: { sheet = .review(first.id) }, doToday: { doToday(first) })
-                        ForEach(sessions.dropFirst()) { session in
-                            SessionRow(session: session, trainer: trainer, open: { path.append(session.id) }) { sheet = .review(session.id) }
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(day < trainer.plan.start ? "Before the plan" : day > trainer.plan.raceDay ? "After the race" : "Rest day").font(.headline)
-                            Text(trainer.line(on: day)).font(.subheadline).foregroundStyle(Theme.soft)
-                        }
-                        .card()
-                    }
-                    if day == trainer.today {
-                        if let body = model.body { BodyCard(report: body, trainer: trainer) }
-                        checkIn(trainer, day)
-                    }
-                    if trainer.stage == .finished {
-                        Button("Plan your next race") { sheet = .settings }.buttonStyle(.main)
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-            .padding(.bottom, 24)
+            if isOver, let race = trainer.race { FinishedView(trainer: trainer, race: race) { replans = true } } else { content(trainer) }
         }
         .background(Theme.page)
         .foregroundStyle(Theme.ink)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if day != trainer.today, trainer.stage != .waiting || !trainer.sessions(on: trainer.today).isEmpty {
-                    Button("Today") { withAnimation { model.shownDay = trainer.today } }
+                    Button("Today") { withAnimation { model.shownDay = trainer.today } }.tint(isOver ? .white : Theme.green)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Settings", systemImage: "gearshape") { sheet = .settings }
+                Button("Settings", systemImage: "gearshape") { sheet = .settings }.tint(isOver ? .white : Theme.green)
             }
         }
+        .toolbarColorScheme(isOver ? .dark : nil, for: .navigationBar)
         .refreshable { await model.refresh() }
         .sensoryFeedback(.success, trigger: trainer.log.completions.count) { $1 > $0 }
+    }
+
+    private func content(_ trainer: Trainer) -> some View {
+        let day = model.shownDay, sessions = trainer.sessions(on: day)
+        let mood = trainer.mood(on: day)
+        return VStack(spacing: 14) {
+            SkyHeader(sky: mood == .rest ? .dusk : mood == .tired || mood == .ache ? .warm : .mint, mood: mood,
+                      small: day.text(.full), title: greeting(trainer, day), text: trainer.verdict(on: day, body: model.body))
+            VStack(spacing: 14) {
+                WeekStrip(trainer: trainer)
+                if let backup = model.foundBackup { BackupCard(backup: backup) }
+                if day == trainer.today, let complaint = trainer.openComplaint {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(complaint).font(.subheadline)
+                        HStack {
+                            Button("Better now") { model.setFeeling(.good, on: day) }.buttonStyle(.side)
+                            Button("Still there") { sheet = .checkIn(nil) }.buttonStyle(.side)
+                        }
+                    }
+                    .note()
+                }
+                if let first = sessions.first {
+                    HeroCard(session: first, trainer: trainer, open: { path.append(first.id) }, rate: { sheet = .review(first.id) }, doToday: { doToday(first) })
+                    ForEach(sessions.dropFirst()) { session in
+                        SessionRow(session: session, trainer: trainer, open: { path.append(session.id) }, rate: { sheet = .review(session.id) }, doToday: { doToday(session) })
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            BadgeView(badge: .rest, size: 30)
+                            Text(emptyTitle(trainer, day)).font(.headline)
+                        }
+                        Text(trainer.restText(on: day)).font(.subheadline).foregroundStyle(Theme.soft)
+                    }
+                    .card()
+                }
+                if day == trainer.today {
+                    if let body = model.body, trainer.stage != .waiting { BodyCard(report: body, trainer: trainer) }
+                    checkIn(trainer, day)
+                }
+                if trainer.stage == .finished {
+                    Button("Plan your next race") { replans = true }.buttonStyle(.main)
+                    if trainer.race.map(trainer.isDone) == true {
+                        Button("Look back at your race") { withAnimation { model.shownDay = trainer.plan.raceDay } }.buttonStyle(.side)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .padding(.bottom, 24)
+    }
+
+    private func emptyTitle(_ trainer: Trainer, _ day: Day) -> String {
+        if trainer.log.feeling(on: day) == .pain { return "Rest" }
+        return day < trainer.plan.start ? "Before the plan" : day > trainer.plan.raceDay ? "After the race" : "Rest day"
     }
 
     private func doToday(_ session: Session) {
@@ -181,17 +215,7 @@ private struct DayButton: View {
             VStack(spacing: 4) {
                 Text(Day.names[day.weekday]).font(.caption).foregroundStyle(day == trainer.today ? Theme.green : Theme.faint)
                     .fontWeight(day == trainer.today ? .bold : .regular)
-                ZStack {
-                    if sessions.isEmpty { Circle().stroke(Color(hex: 0xDFE8E3), lineWidth: 5) }
-                    ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
-                        let share = 1 / Double(sessions.count), gap = sessions.count > 1 ? 0.03 : 0
-                        Circle().trim(from: Double(index) * share + gap, to: Double(index + 1) * share - gap)
-                            .stroke(trainer.isDone(session) ? session.activity.color : session.activity.paleColor, lineWidth: 5)
-                            .rotationEffect(.degrees(-90))
-                    }
-                    Text("\(day.components.day ?? 0)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                }
-                .frame(width: 35, height: 35)
+                DayRing(day: day, trainer: trainer)
             }
             // Seven days have to fit side by side.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -208,9 +232,9 @@ private struct DayButton: View {
 }
 
 private struct HeroCard: View {
+    @Environment(AppModel.self) private var model
     let session: Session
     let trainer: Trainer
-    let line: String
     let open: () -> Void
     let rate: () -> Void
     let doToday: () -> Void
@@ -218,81 +242,136 @@ private struct HeroCard: View {
     var body: some View {
         let done = trainer.log.completions[session.id]
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 12) {
+                BadgeView(badge: session.badge, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(session.title).font(.title2.weight(.semibold))
-                    Text(session.summary(trainer.format)).font(.subheadline).foregroundStyle(Theme.soft)
-                    if let run = trainer.recorded(session) { Text(run).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green) }
+                    if let summary = session.summary(trainer.format) { Text(summary).font(.subheadline).foregroundStyle(Theme.soft) }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if done != nil {
-                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(session.activity.color).accessibilityLabel("Done")
-                } else {
-                    Circle().fill(session.activity.color).frame(width: 12, height: 12).accessibilityHidden(true)
+                    Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(session.activity.color).accessibilityLabel("Done")
                 }
             }
-            if !session.shape.isEmpty {
-                VStack(spacing: 6) {
-                    EffortShape(stretches: session.shape)
-                    HStack {
-                        Text("Start")
-                        Spacer()
-                        Text("About \(session.minutes) min")
-                    }
-                    .font(.caption).foregroundStyle(Theme.faint).accessibilityHidden(true)
-                }
-            }
-            Text(line).font(.callout)
-            if let target = session.target {
-                Text("\(Text("Target: ").fontWeight(.semibold))\(target)").font(.subheadline)
-            }
-            Button(done == nil ? "See the session" : "Done, see it again", action: open).buttonStyle(.main)
-            if let done, done.effort == nil {
-                Button("How hard was it?", action: rate).buttonStyle(.side)
-            }
-            if trainer.bringForward(session) != nil {
-                Button("Do this today", action: doToday).buttonStyle(.side)
-            }
+            if session.activity == .run { run(done) } else { other(done) }
+            if trainer.bringForward(session) != nil { Button("Do this today", action: doToday).buttonStyle(.side) }
         }
         .card()
     }
+
+    @ViewBuilder private func run(_ done: Completion?) -> some View {
+        if let done {
+            let effort = effortText(done)
+            if trainer.recorded(session) != nil || effort != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let run = trainer.recorded(session) { Text(run) }
+                    if let effort { Text(effort) }
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green)
+            }
+        }
+        RunShape(session: session)
+        if let done {
+            Button("Session details", action: open).buttonStyle(.side)
+            if trainer.log.effort(of: done) == nil { Button("How hard was it?", action: rate).buttonStyle(.side) }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if let goal = session.goal { Text("\(Text("Goal: ").fontWeight(.semibold))\(goal)") }
+                if let target = session.target, !session.isRace { Text("\(Text("Target: ").fontWeight(.semibold))\(target)") }
+            }
+            .font(.callout)
+            Button("See the session", action: open).buttonStyle(.main)
+        }
+    }
+
+    private func effortText(_ done: Completion) -> String? {
+        guard let effort = trainer.log.effort(of: done) else { return nil }
+        return "Effort \(effort) of 10" + (trainer.log.gap(of: done).map { ", " + EffortCard.comparison($0) } ?? "")
+    }
+
+    @ViewBuilder private func other(_ done: Completion?) -> some View {
+        if done != nil {
+            Button("Mark as not done") { withAnimation { model.reopen(session) } }.buttonStyle(.side)
+        } else {
+            Text("Do your own routine. Record it on your Watch, or tick it off here.").font(.callout)
+            if session.day <= trainer.today { Button("Done") { withAnimation { model.finish(session) } }.buttonStyle(.main) }
+            if let day = trainer.broughtForward(session) { PutBackButton(session: session, day: day, today: trainer.today) }
+        }
+    }
 }
 
+/// How hard a run is from start to end, with its length.
+struct RunShape: View {
+    let session: Session
+    var height: CGFloat = 64
+
+    var body: some View {
+        VStack(spacing: 6) {
+            EffortShape(stretches: session.shape, height: height)
+            HStack {
+                Text("Start")
+                Spacer()
+                if let minutes = session.minutes { Text("About " + TrainerCore.Formatter.duration(minutes)) }
+            }
+            .font(.caption).foregroundStyle(Theme.faint).accessibilityHidden(true)
+        }
+    }
+}
+
+struct PutBackButton: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    let day: Day
+    let today: Day
+    var body: some View {
+        Button("Put it back on " + (day - today > 6 ? day.text(.full) : day.text(.weekday))) { withAnimation { model.putBack(session) } }.buttonStyle(.side)
+    }
+}
+
+/// A session after the day's first one. Only runs have a page of their own.
 private struct SessionRow: View {
     @Environment(AppModel.self) private var model
     let session: Session
     let trainer: Trainer
     let open: () -> Void
-    let review: () -> Void
+    let rate: () -> Void
+    let doToday: () -> Void
 
     var body: some View {
-        let done = trainer.isDone(session)
-        HStack(spacing: 12) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    Capsule().fill(session.activity.color).frame(width: 9, height: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.title).font(.body.weight(.semibold))
-                        Text(session.summary(trainer.format)).font(.footnote).foregroundStyle(Theme.faint)
+        let done = trainer.isDone(session), isRun = session.activity == .run
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                if isRun { Button(action: open) { label }.buttonStyle(.plain) } else { label }
+                if done || session.day <= trainer.today {
+                    Button {
+                        withAnimation { if done { model.reopen(session) } else { model.finish(session) } }
+                        if !done, isRun { rate() }
+                    } label: {
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title)
+                            .foregroundStyle(done ? session.activity.color : Color(hex: 0x74827C))
+                            .frame(width: 44, height: 44)
                     }
-                    Spacer(minLength: 0)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(done ? "Mark \(session.title) not done" : "Mark \(session.title) done")
+                } else if !isRun, trainer.bringForward(session) != nil {
+                    Button("Do today", action: doToday).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
                 }
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            if done || session.day <= trainer.today {
-                Button {
-                    if done { model.reopen(session) } else { model.finish(session); review() }
-                } label: {
-                    Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title)
-                        .foregroundStyle(done ? session.activity.color : Color(hex: 0x74827C))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(done ? "Mark \(session.title) not done" : "Mark \(session.title) done")
-            }
+            if !isRun, let day = trainer.broughtForward(session) { PutBackButton(session: session, day: day, today: trainer.today) }
         }
         .card(padding: 12)
+    }
+
+    private var label: some View {
+        HStack(spacing: 12) {
+            BadgeView(badge: session.badge, size: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.title).font(.body.weight(.semibold))
+                if let summary = session.summary(trainer.format) { Text(summary).font(.footnote).foregroundStyle(Theme.faint) }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
     }
 }
 
@@ -389,11 +468,11 @@ struct CheckInSheet: View {
                         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
                             GridRow {
                                 Text("Planned").foregroundStyle(Theme.soft)
-                                SessionLines(texts: proposal.planned).foregroundStyle(Theme.soft)
+                                SessionLines(lines: proposal.planned).foregroundStyle(Theme.soft)
                             }
                             GridRow {
                                 Text("Instead").fontWeight(.semibold)
-                                SessionLines(texts: proposal.instead).fontWeight(.semibold)
+                                SessionLines(lines: proposal.instead).fontWeight(.semibold)
                             }
                         }
                         .font(.subheadline)
@@ -442,11 +521,11 @@ struct DoTodaySheet: View {
             Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     Text("Today").fontWeight(.semibold)
-                    SessionLines(texts: offer.today).fontWeight(.semibold)
+                    SessionLines(lines: offer.today).fontWeight(.semibold)
                 }
                 GridRow {
                     Text(session.day - offer.move.to > 6 ? session.day.text(.short) : session.day.text(.weekday)).foregroundStyle(Theme.soft)
-                    SessionLines(texts: offer.after.isEmpty ? ["Rest"] : offer.after).foregroundStyle(Theme.soft)
+                    SessionLines(lines: offer.after).foregroundStyle(Theme.soft)
                 }
             }
             .font(.subheadline)
@@ -460,13 +539,6 @@ struct DoTodaySheet: View {
         .padding(.top, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fittedSheet()
-    }
-}
-
-private struct SessionLines: View {
-    let texts: [String]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) { ForEach(texts, id: \.self) { Text($0) } }
     }
 }
 

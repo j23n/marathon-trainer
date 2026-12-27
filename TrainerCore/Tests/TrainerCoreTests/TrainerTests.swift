@@ -10,8 +10,8 @@ private func trainer(day: Int = 0, _ change: (inout PlanSettings) -> Void = { _ 
     return Trainer(settings(change), log: made, today: start + day)
 }
 
-private func run(_ day: Int, km: Double, pace: Double = 380, id: String? = nil) -> RecordedWorkout {
-    RecordedWorkout(id: UUID(), activity: .run, day: start + day, seconds: km * pace, km: km, sessionID: id)
+private func run(_ day: Int, km: Double, pace: Double = 380, effort: Int? = nil, id: String? = nil) -> RecordedWorkout {
+    RecordedWorkout(id: UUID(), activity: .run, day: start + day, seconds: km * pace, km: km, effort: effort, sessionID: id)
 }
 
 struct CheckInTests {
@@ -20,13 +20,15 @@ struct CheckInTests {
         let planned = coach.sessions(on: start + 1)
         let proposal = coach.proposal(for: .tired, on: start + 1)
         #expect(planned.first?.title == "Hills")
-        #expect(proposal?.instead.first?.hasPrefix("Easy run, 4 km") == true)
+        #expect(proposal?.instead == [Line(badge: .easy, text: "Easy run, 4 km"), Line(badge: .core, text: "Core, kept light")])
+        #expect(proposal?.short == "Easy run, 4 km, instead of Hills.")
         #expect(coach.sessions(on: start + 1) == planned)
     }
 
-    @Test func painStopsRunning() {
+    @Test func painStopsEverything() {
         let coach = trainer(day: 1, log: { $0.feelings[start.number + 1] = .pain })
-        #expect(coach.sessions(on: start + 1).allSatisfy { $0.activity == .yoga })
+        #expect(coach.sessions(on: start + 1).isEmpty)
+        #expect(trainer(day: 1).proposal(for: .pain, on: start + 1)?.instead == [.rest])
         #expect(coach.mood(on: start + 1) == .ache)
     }
 
@@ -94,6 +96,37 @@ struct HealthTests {
         #expect(coach.log.completions.values.compactMap(\.workoutID) == [workout.id])
     }
 
+    @Test func strengthCountsFromFiveMinutes() {
+        var coach = trainer(day: 2)
+        let workout = { RecordedWorkout(id: UUID(), activity: .strength, day: start + 2, seconds: $0) }
+        #expect(coach.take([workout(200)]).isEmpty)
+        #expect(coach.take([workout(400)]) == ["0-2-s"])
+    }
+
+    @Test func aRatingFromTheWatchWins() throws {
+        var coach = trainer(day: 1)
+        let workout = run(1, km: 6, effort: 10)
+        _ = coach.take([workout])
+        coach.log.completions["0-1-q"]?.effort = 5
+        let done = try #require(coach.log.completions["0-1-q"])
+        #expect(coach.log.effort(of: done) == 10)
+        #expect(coach.log.gap(of: done) == 2)
+        #expect(coach.response(to: done)?.title == "Harder than I intended")
+        #expect(coach.finished(done).body == "Effort 10 of 10, harder than I intended.")
+        coach.log.workouts[workout.id]?.effort = nil
+        #expect(coach.log.effort(of: done) == 5)
+    }
+
+    @Test func whatTheLastWeeksSay() throws {
+        let runs = [run(0, km: 10, pace: 330), run(-3, km: 6, pace: 400), run(-9, km: 5, pace: 410), run(-60, km: 30)]
+        let baseline = try #require(Baseline(runs, today: start))
+        #expect(baseline.weeks == [0, 0, 0, 0, 0, 0, 5, 16])
+        #expect(baseline.longestKm == 10)
+        #expect(baseline.easyPace == 400)
+        #expect(baseline.weeklyKm == 10.5)
+        #expect(Baseline([run(-60, km: 30)], today: start) == nil)
+    }
+
     @Test func bodyReport() {
         var nights = [Day: Double](), pulses = [Day: Double]()
         for back in 1 ... 10 { nights[start - back] = 7; pulses[start - back] = 52 }
@@ -107,50 +140,186 @@ struct HealthTests {
 }
 
 struct ReviewTests {
-    private func finish(_ coach: inout Trainer, week: Int, _ include: (Session) -> Bool, effort: Int? = nil) {
-        for session in coach.plan.week(week).joined() where include(session) {
-            var completion = Completion(session)
-            completion.effort = effort
-            coach.log.completions[session.id] = completion
-        }
+    private func finish(_ log: inout TrainingLog, week: Int, _ include: (Session) -> Bool = { _ in true }) {
+        for session in TrainingPlan(settings()).week(week).joined() where include(session) { log.completions[session.id] = Completion(session) }
     }
 
     @Test func skippedStrengthGetsFewer() {
-        var coach = trainer(day: 7)
-        finish(&coach, week: 0) { $0.activity == .run }
-        let review = coach.review(0)
+        let review = trainer(day: 7, log: { finish(&$0, week: 0) { $0.activity == .run } }).review(0)
         #expect(review.done[.run] == 1)
         #expect(review.done[.strength] == 0)
-        #expect(review.suggestion == .strength(1, from: 2))
+        #expect(review.offer?.suggestion == .strength(1))
+        #expect(review.offer?.changes == [.init(name: "Strength per week", from: "2", to: "1")])
+    }
+
+    @Test func otherTrainingCountsInSessions() {
+        // Two of the three strength and core sessions, however long they are.
+        let review = trainer(day: 7, log: { finish(&$0, week: 0) { $0.activity != .core } }).review(0)
+        #expect(abs((review.done[.strength] ?? 0) - 2.0 / 3) < 0.001)
     }
 
     @Test func aLostWeekStepsBackInGently() {
-        let suggestion = trainer(day: 7).review(0).suggestion
-        guard case .easierNextWeek = suggestion else { Issue.record("\(String(describing: suggestion))"); return }
-    }
-
-    @Test func hardRunsSlowThePaces() {
-        var coach = trainer(day: 7)
-        finish(&coach, week: 0, { _ in true }, effort: 10)
-        guard case let .slowerPaces(effort) = coach.review(0).suggestion else { Issue.record("no suggestion"); return }
-        #expect(effort.seconds > 3120)
-    }
-
-    @Test func aFasterRunMovesTheEstimate() {
-        var coach = trainer(day: 7)
-        finish(&coach, week: 0) { _ in true }
-        #expect(coach.estimates.count == 2)
-        #expect(coach.estimates[0].middle == coach.estimates[1].middle)
-        coach.log.workouts = [:]
-        _ = coach.take([run(6, km: 10, pace: 290)])
-        #expect(coach.estimates[1].middle < coach.estimates[0].middle)
-        guard case .newBest = coach.review(0).suggestion else { Issue.record("no new best"); return }
+        let offer = trainer(day: 7).review(0).offer
+        #expect(offer?.suggestion == .easierWeek)
+        #expect(offer?.changes.map(\.name) == ["This week", "Long run"])
     }
 
     @Test func aGoodWeekNeedsNothing() {
-        var coach = trainer(day: 7)
-        finish(&coach, week: 0) { _ in true }
-        #expect(coach.review(0).suggestion == nil)
+        let review = trainer(day: 7, log: { finish(&$0, week: 0) }).review(0)
+        #expect(review.offer == nil)
+        #expect(review.title == "Steady as planned")
+    }
+
+    @Test func theRangeClosesOnRaceDay() {
+        let days = TrainingPlan(settings()).raceDay - start
+        for day in [0, 7, 50, days, days + 5] {
+            let points = trainer(day: day).estimates
+            let widths = points.map { $0.high - $0.low }
+            #expect(zip(widths, widths.dropFirst()).allSatisfy { $0 > $1 })
+            #expect(points.allSatisfy { $0.middle == points[0].middle })
+            #expect(points.last?.week == (day < days ? day / 7 : 17))
+            #expect((widths.last == 0) == (day >= days))
+        }
+        // It narrows by the same amount every week.
+        let widths = trainer(day: days).estimates.map { $0.high - $0.low }
+        #expect(abs(widths[0] - widths[1] - (widths[9] - widths[10])) < 0.001)
+    }
+}
+
+struct TargetPaceTests {
+    /// Runs on some days, each with a pace, and an effort above or below what was planned.
+    private func coach(day: Int, gaps: [Int] = [], runs: [RecordedWorkout] = [], _ change: (inout PlanSettings) -> Void = { _ in }, log: (inout TrainingLog) -> Void = { _ in }) -> Trainer {
+        trainer(day: day, change) { made in
+            let sessions = (0 ..< 4).flatMap { TrainingPlan(settings()).week($0).joined() }.filter { $0.activity == .run }
+            for (session, gap) in zip(sessions, gaps) {
+                var done = Completion(session)
+                done.effort = (done.aim ?? 0) + gap
+                made.completions[session.id] = done
+            }
+            for run in runs { made.workouts[run.id] = run }
+            log(&made)
+        }
+    }
+
+    private func goals(_ coach: Trainer) -> [Double] { coach.estimates.map { ($0.middle / 42.195).rounded() } }
+
+    @Test func twoHardRunsSlowItDown() throws {
+        let made = coach(day: 7, gaps: [0, 0, 2, 2])
+        let move = try #require(made.targetMove(after: 0))
+        #expect(move.to.goal > (move.from?.goal ?? 0))
+        #expect(made.review(0).title == "A little slower for now")
+        #expect(made.pace?.goal == move.to.goal)
+        #expect(made.plan.pace(on: start + 6)?.goal == move.from?.goal)
+        #expect(coach(day: 7, gaps: [2, 2, 0, 2]).targetMoves.isEmpty)
+        // The same two runs count once.
+        #expect(coach(day: 21, gaps: [0, 0, 2, 2]).targetMoves.count == 1)
+    }
+
+    @Test func threeEasyRunsRaiseIt() {
+        #expect(goals(coach(day: 7, gaps: [0, -2, -2, -3])) == [360, 353])
+        #expect(goals(coach(day: 7, gaps: [-2, 0, -2, -3])) == [360, 360])
+    }
+
+    @Test func aFastRunRaisesItByAFewPercentAWeek() throws {
+        let made = coach(day: 28, runs: [run(4, km: 7.1, pace: 250)])
+        let moves = made.targetMoves
+        #expect(moves.count > 2)
+        #expect(moves[0].reason == "Friday’s 7.1 km was quicker than I expected.")
+        #expect(moves[1].reason == "Your 7.1 km on 1 Jan was quicker than I expected.")
+        for move in moves { #expect(move.to.goal >= (move.from?.goal ?? 0) * 0.94) }
+        // The easy runs in between change nothing.
+        #expect(coach(day: 28, runs: [run(1, km: 8, pace: 400), run(8, km: 8, pace: 390)]).targetMoves.isEmpty)
+    }
+
+    @Test func aWeekThatHurtRaisesNothing() {
+        let fast = [run(4, km: 7.1, pace: 280)]
+        let sore: (inout TrainingLog) -> Void = { $0.feelings = [start.number + 2: .ache, start.number + 5: .pain] }
+        #expect(coach(day: 7, runs: fast, log: sore).targetMoves.isEmpty)
+        #expect(coach(day: 14, runs: fast, log: sore).targetMoves.map(\.week) == [2])
+    }
+
+    @Test func keepingItKeepsIt() {
+        let fast = [run(4, km: 7.1, pace: 280)]
+        let kept = coach(day: 21, runs: fast, log: { $0.keptPaces = [1] })
+        #expect(kept.targetMoves.isEmpty)
+        #expect(kept.pace?.goal == coach(day: 0).pace?.goal)
+        // A new fast run counts again.
+        #expect(coach(day: 21, runs: fast + [run(16, km: 6, pace: 280)], log: { $0.keptPaces = [1] }).targetMoves.map(\.week) == [3])
+    }
+
+    @Test func aNewChoiceStartsAfresh() {
+        let made = coach(day: 21, runs: [run(4, km: 7.1, pace: 280)]) { $0.setPace(PaceChoice(easy: 420, target: 380), from: start + 9) }
+        #expect(made.targetMoves.map(\.week) == [1])
+        #expect(goals(made)[3] == 380)
+    }
+
+    @Test func nothingMovesInRaceWeek() {
+        let last = TrainingPlan(settings()).weekCount - 1
+        #expect(coach(day: last * 7, runs: [run(last * 7 - 2, km: 7.1, pace: 250)]).targetMoves.isEmpty)
+    }
+
+    /// The long run is on Sunday, so the days before it can't add up to a whole week.
+    @Test func theFirstWeekIsMeasuredByWhatWasDue() {
+        let plan = coach(day: 5).plan
+        let runs = (0 ..< 5).flatMap { day in plan.sessions(on: plan.start + day).compactMap { session in session.km.map { (day: day, km: $0) } } }
+        #expect(runs.count == 3)
+        let made = runs.map { RecordedWorkout(id: UUID(), activity: .run, day: plan.start + $0.day, seconds: $0.km * 400, km: $0.km) }
+        #expect(coach(day: 5, runs: made).load.text == "A good amount")
+        #expect(coach(day: 5, runs: [made[0]]).load.text == "Less than planned")
+    }
+
+    @Test func aBeginnerGetsPacesAfterTwoWeeks() throws {
+        let beginner: (inout PlanSettings) -> Void = { $0.setPace(PaceChoice(easy: 450, target: 410, isBeginner: true), from: nil) }
+        let runs = [run(1, km: 4, pace: 480), run(3, km: 5, pace: 460), run(8, km: 4, pace: 470)]
+        #expect(coach(day: 13, runs: runs, beginner).pace == nil)
+        #expect(coach(day: 13, runs: runs, beginner).estimates.isEmpty)
+        let made = coach(day: 14, runs: runs, beginner)
+        let pace = try #require(made.pace)
+        #expect(abs(pace.easyAverage - 469.2) < 0.1)
+        #expect(made.review(1).title == "Your paces are ready")
+        #expect(made.targetMove(after: 1)?.from == nil)
+        #expect(made.estimates.map(\.week) == [2])
+        // One run says too little, and without a recording it stays by feel.
+        #expect(coach(day: 28, runs: [runs[0]], beginner).pace == nil)
+    }
+
+    @Test func aFileFromBeforeStillOpens() throws {
+        var log = TrainingLog()
+        log.keptPaces = [4]
+        let run = TrainingPlan(settings()).week(0).joined().first { $0.activity == .run }!
+        log.completions[run.id] = Completion(run)
+        let data = try JSONEncoder().encode(log)
+        #expect(try JSONDecoder().decode(TrainingLog.self, from: data) == log)
+        var old = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["keptPaces"] = nil
+        old["sets"] = ["0-1-s/0/1"]
+        var done = try #require(old["completions"] as? [String: [String: Any]])
+        done[run.id]?["savedID"] = UUID().uuidString
+        old["completions"] = done
+        let read = try JSONDecoder().decode(TrainingLog.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(read.keptPaces.isEmpty && read.completions == log.completions)
+    }
+}
+
+struct RaceTests {
+    @Test func theResultIsNextToThePlan() throws {
+        let days = TrainingPlan(settings()).raceDay - start
+        var coach = trainer(day: days)
+        #expect(coach.load.text == "Fresh for today")
+        #expect(coach.raceResult == nil)
+        _ = coach.take([run(days, km: 42.3, pace: 355)])
+        let result = try #require(coach.raceResult)
+        #expect(result.comparison == "3 minutes faster than we planned")
+        #expect(coach.totals.weeks == 17)
+        #expect(coach.totals.sessions == 1)
+    }
+
+    @Test func comparisons() {
+        let text = { RaceResult(seconds: 14000, pace: 330, difference: $0).comparison }
+        #expect(text(-20) == "just as we planned")
+        #expect(text(-61) == "a minute faster than we planned")
+        #expect(text(400) == "7 minutes slower than we planned")
+        #expect(text(nil) == nil)
     }
 }
 
@@ -171,7 +340,7 @@ struct RebuildTests {
     }
 
     private func accepted(_ coach: Trainer) -> Trainer? {
-        guard case let .rebuild(base, _) = coach.review(1).suggestion else { return nil }
+        guard case let .rebuild(base) = coach.review(1).offer?.suggestion else { return nil }
         var log = coach.log
         log.rebuilds[2] = base
         return Trainer(coach.settings, log: log, today: coach.today)
@@ -197,25 +366,27 @@ struct RebuildTests {
     }
 
     @Test func theOfferSaysWhatChanges() {
-        let text = coach(share: 0.6).review(1).suggestion?.text ?? ""
-        #expect(text.contains("a long run of 9 km instead of 12 km"))
-        #expect(text.contains("raises your risk of injury"))
+        let review = coach(share: 0.6).review(1)
+        #expect(review.title == "Less running than planned")
+        #expect(review.offer?.changes.contains(.init(name: "Long run", from: "12 km", to: "9 km")) == true)
+        #expect(review.offer?.caution != nil)
+        #expect((review.offer?.ran ?? 0) < (review.offer?.planned ?? 0) * 0.8)
     }
 
     @Test func runningAsPlannedChangesNothing() {
         for share in [0.9, 1, 1.15] {
-            if case .rebuild = coach(share: share).review(1).suggestion { Issue.record("offered at \(share)") }
+            if case .rebuild = coach(share: share).review(1).offer?.suggestion { Issue.record("offered at \(share)") }
         }
     }
 
     @Test func oneWeekIsNotEnough() {
-        if case .rebuild = coach(weeks: 1, share: 0.6).review(0).suggestion { Issue.record("offered after one week") }
+        if case .rebuild = coach(weeks: 1, share: 0.6).review(0).offer?.suggestion { Issue.record("offered after one week") }
     }
 
     /// The offer is stored and backed up, so it mustn't hold what Apple Health recorded to the meter.
     @Test func anOfferHoldsWholeKilometers() throws {
         for share in [0.63, 1.37] {
-            guard case let .rebuild(base, _) = coach(share: share).review(1).suggestion else { Issue.record("no offer at \(share)"); continue }
+            guard case let .rebuild(base) = coach(share: share).review(1).offer?.suggestion else { Issue.record("no offer at \(share)"); continue }
             #expect(base.weeklyKm == base.weeklyKm.rounded() && base.longKm == base.longKm.rounded())
         }
     }
@@ -223,7 +394,7 @@ struct RebuildTests {
     @Test func aLostWeekAfterAGoodOneOnlyMakesTheNextEasier() {
         var ill = coach(weeks: 1, share: 1)
         ill = Trainer(ill.settings, log: ill.log, today: start + 14)
-        guard case .easierNextWeek = ill.review(1).suggestion else { Issue.record("\(String(describing: ill.review(1).suggestion))"); return }
+        #expect(ill.review(1).offer?.suggestion == .easierWeek)
     }
 
     @Test func moreIsNoGoodSignWhenItHurts() {
@@ -258,7 +429,7 @@ struct RebuildTests {
     @Test func itIsNotOfferedAgainRightAway() throws {
         var after = try #require(accepted(coach(share: 0.6)))
         after = Trainer(after.settings, log: after.log, today: start + 21)
-        if case .rebuild = after.review(2).suggestion { Issue.record("offered a week after a rebuild") }
+        if case .rebuild = after.review(2).offer?.suggestion { Issue.record("offered a week after a rebuild") }
     }
 
     /// Whatever was run, a rebuilt plan grows in sensible steps and ends as before.
@@ -295,8 +466,10 @@ struct RebuildTests {
 struct ReminderTests {
     @Test func aDayAhead() {
         let all = trainer(day: 1).reminders(days: 14, minutes: 6 * 60)
-        #expect(all.first?.title == "Hills, 6 km, about 40 min")
-        #expect(all.first?.body.hasPrefix("Hills build leg strength") == true)
+        #expect(all.first?.title == "Hills, 6 km")
+        #expect(all.first?.body == "Then Core.")
+        #expect(all.first?.canAnswer == true)
+        #expect(all[1].title == "Still open: Hills and Core")
         #expect(Set(all.map(\.id)).count == all.count)
         #expect(all.count <= 60)
     }
@@ -318,7 +491,29 @@ struct ReminderTests {
     }
 
     @Test func offMeansOff() {
-        let all = trainer(day: 1) { $0.reminders.daily = false; $0.reminders.evening = false; $0.reminders.beforeLongRun = false }
+        let all = trainer(day: 1) { $0.reminders.daily = false; $0.reminders.evening = false }
         #expect(all.reminders(days: 14, minutes: 0).isEmpty)
+    }
+
+    @Test func mondayLooksBack() throws {
+        let coach = trainer(day: 5, log: { log in
+            let fast = run(4, km: 7.1, pace: 280)
+            log.workouts[fast.id] = fast
+        })
+        let reviews = coach.reminders(days: 14, minutes: 0).filter { $0.kind == .review }
+        #expect(reviews.map(\.day) == [start + 7])
+        let review = try #require(reviews.first)
+        #expect(review.title.hasPrefix("Week 1: 7 of "))
+        #expect(review.body.hasPrefix("Your target moved to 5:4"))
+        // On the morning itself it's this Monday's, and afterwards the next one's.
+        #expect(trainer(day: 7).reminders(days: 14, minutes: 0).first { $0.kind == .review }?.day == start + 7)
+        #expect(trainer(day: 7).reminders(days: 14, minutes: 600).first { $0.kind == .review }?.day == start + 14)
+    }
+
+    @Test func raceMorning() {
+        let days = TrainingPlan(settings()).raceDay - start
+        let coach = trainer(day: days) { $0.name = "Alex" }
+        #expect(coach.morning(coach.today).title == "Today is your day, Alex")
+        #expect(coach.reminders(days: 7, minutes: 0).count == 1)
     }
 }

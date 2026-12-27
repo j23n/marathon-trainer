@@ -58,40 +58,6 @@ public enum PlanKind: String, Codable, CaseIterable, Sendable {
 
 public enum LengthUnit: String, Codable, CaseIterable, Sendable { case km, mi }
 
-public enum Reference: String, Codable, CaseIterable, Sendable {
-    case fiveK = "5K", tenK = "10K", half = "Half"
-    public var km: Double {
-        switch self {
-        case .fiveK: 5
-        case .tenK: 10
-        case .half: 21.0975
-        }
-    }
-    /// How far one tap moves the time, in seconds.
-    public var step: Double {
-        switch self {
-        case .fiveK: 15
-        case .tenK: 30
-        case .half: 60
-        }
-    }
-}
-
-public enum Injury: String, Codable, CaseIterable, Sendable {
-    case none, calf, knee, hip
-    public var name: String {
-        switch self {
-        case .none: "None"
-        case .calf: "Calf, shin"
-        case .knee: "Knee"
-        case .hip: "Hip"
-        }
-    }
-    var history: String { self == .calf ? "calf or shin" : rawValue }
-}
-
-public enum Kit: String, Codable, CaseIterable, Sendable { case home, gym }
-
 /// How often someone wants to do each kind of training besides running.
 public struct Mix: Codable, Hashable, Sendable {
     public var strength: Int
@@ -127,29 +93,48 @@ extension Array {
     }
 }
 
-/// A recent race or hard effort. All paces come from it.
-public struct Effort: Codable, Hashable, Sendable {
-    public var reference: Reference
-    public var seconds: Double
-    public init(_ reference: Reference, seconds: Double) {
-        self.reference = reference
-        self.seconds = seconds
+/// How fast someone says they are, and what they want to race at. Both are in seconds per km.
+public struct PaceChoice: Codable, Hashable, Sendable {
+    public var easy: Double
+    public var target: Double
+    /// Beginners run by feel, until their runs say how fast they are.
+    public var isBeginner = false
+
+    public init(easy: Double, target: Double, isBeginner: Bool = false) {
+        self.easy = easy
+        self.target = target
+        self.isBeginner = isBeginner
     }
-    public func time(over km: Double) -> Double { Pace.riegel(seconds, from: reference.km, to: km) }
-    public func converted(to other: Reference) -> Effort {
-        Effort(other, seconds: (time(over: other.km) / 30).rounded() * 30)
+
+    /// An easy pace with the target that is realistic for it.
+    public init(easy: Double, for distance: RaceDistance) {
+        self.init(easy: easy, target: Pace(Fitness(easy: easy, for: distance), for: distance).goal)
+    }
+
+    /// What the easy pace says about the finish today.
+    public func estimate(for distance: RaceDistance) -> Pace { Pace(Fitness(easy: easy, for: distance), for: distance) }
+
+    /// Whether the target is faster than even the ambitious end of the estimate.
+    public func isTooFast(for distance: RaceDistance) -> Bool {
+        !isBeginner && target * distance.km < estimate(for: distance).finish[0] - 1
+    }
+
+    /// The paces training starts with, or `nil` for a beginner.
+    public func pace(for distance: RaceDistance) -> Pace? { fitness(for: distance).map { Pace($0, for: distance) } }
+
+    /// What training starts from. It never follows a target that is too fast, because every run would be too hard.
+    func fitness(for distance: RaceDistance) -> Fitness? {
+        if isBeginner { return nil }
+        return isTooFast(for: distance) ? Fitness(easy: easy, for: distance) : Fitness(goal: target, for: distance)
     }
 }
 
 public struct ReminderSettings: Codable, Hashable, Sendable {
     public var daily = true
     public var evening = true
-    public var beforeLongRun = true
-    public var withReason = true
     /// Minutes after midnight.
     public var morning = 7 * 60
     public static let eveningTime = 19 * 60 + 30
-    public static let longRunTime = 20 * 60
     public init() {}
 }
 
@@ -161,50 +146,83 @@ public struct PlanSettings: Codable, Hashable, Sendable {
     public var plan = PlanKind.allRound
     public var unit = LengthUnit.km
     public var weeklyKm = 25.0
-    public var injury = Injury.none
-    public var kit = Kit.home
     /// 5 is Saturday and 6 is Sunday.
     public var longRunDay = 6
     /// The first Monday the plan could start, fixed when the plan is made.
     public var firstMonday: Day
     public private(set) var mixes: [Dated<Mix>]
-    public private(set) var efforts: [Dated<Effort>]
+    public private(set) var paces: [Dated<PaceChoice>]
     public var reminders = ReminderSettings()
     public var sendRunsToWatch = false
-    public var saveToHealth = true
-    /// Carbs an hour on race day, in grams.
-    public var carbs = 45
-    /// 0 is ambitious, 1 realistic, 2 cautious.
-    public var target = 1
 
     public init(raceDay: Day, today: Day) {
         self.raceDay = raceDay
         firstMonday = Self.nextMonday(today)
         mixes = [Dated(from: firstMonday, value: Mix())]
-        efforts = [Dated(from: firstMonday, value: Effort(.tenK, seconds: 3600))]
+        paces = [Dated(from: firstMonday, value: PaceChoice(easy: 450, target: 410))]
     }
 
     public static func nextMonday(_ day: Day) -> Day { day.weekday == 0 ? day : day.monday + 7 }
 
     /// Moves the start of a plan that hasn't been started yet.
     public mutating func restart(today: Day) {
-        let mix = latestMix, effort = latestEffort
+        let mix = latestMix, pace = latestPace
         firstMonday = Self.nextMonday(today)
         mixes = [Dated(from: firstMonday, value: mix)]
-        efforts = [Dated(from: firstMonday, value: effort)]
+        paces = [Dated(from: firstMonday, value: pace)]
     }
 
     public var latestMix: Mix { mixes.last?.value ?? Mix() }
-    public var latestEffort: Effort { efforts.last?.value ?? Effort(.tenK, seconds: 3600) }
+    public var latestPace: PaceChoice { paces.last?.value ?? PaceChoice(easy: 450, target: 410) }
     public func mix(on day: Day) -> Mix { mixes.value(on: day) ?? Mix() }
-    public func effort(on day: Day) -> Effort { efforts.value(on: day) ?? latestEffort }
 
     /// `day` is where the change starts. Without one it replaces the choice for the whole plan.
     public mutating func setMix(_ mix: Mix, from day: Day?) {
         if let day, day > mixes[0].from { mixes.set(mix, from: day) } else { mixes = [Dated(from: firstMonday, value: mix)] }
     }
 
-    public mutating func setEffort(_ effort: Effort, from day: Day?) {
-        if let day, day > efforts[0].from { efforts.set(effort, from: day) } else { efforts = [Dated(from: firstMonday, value: effort)] }
+    public mutating func setPace(_ pace: PaceChoice, from day: Day?) {
+        if let day, day > paces[0].from { paces.set(pace, from: day) } else { paces = [Dated(from: firstMonday, value: pace)] }
+    }
+}
+
+// MARK: Reading older files
+
+extension PlanSettings {
+    private enum CodingKeys: String, CodingKey {
+        case name, distance, raceDay, plan, unit, weeklyKm, longRunDay, firstMonday, mixes, paces, reminders, sendRunsToWatch
+    }
+
+    /// Before there was a target pace, the paces came from a race or a hard effort.
+    private struct Effort: Codable, Hashable, Sendable {
+        var reference: String
+        var seconds: Double
+        var fitness: Fitness { Fitness(running: seconds, km: ["5K": 5, "Half": 21.0975][reference] ?? 10) }
+    }
+    private enum OldKeys: String, CodingKey { case efforts }
+
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        name = try box.decode(String.self, forKey: .name)
+        distance = try box.decode(RaceDistance.self, forKey: .distance)
+        raceDay = try box.decode(Day.self, forKey: .raceDay)
+        plan = try box.decode(PlanKind.self, forKey: .plan)
+        unit = try box.decode(LengthUnit.self, forKey: .unit)
+        weeklyKm = try box.decode(Double.self, forKey: .weeklyKm)
+        longRunDay = try box.decode(Int.self, forKey: .longRunDay)
+        firstMonday = try box.decode(Day.self, forKey: .firstMonday)
+        mixes = try box.decode([Dated<Mix>].self, forKey: .mixes)
+        reminders = try box.decode(ReminderSettings.self, forKey: .reminders)
+        sendRunsToWatch = try box.decode(Bool.self, forKey: .sendRunsToWatch)
+        if let paces = try box.decodeIfPresent([Dated<PaceChoice>].self, forKey: .paces), !paces.isEmpty {
+            self.paces = paces
+        } else {
+            let distance = distance
+            let old = try decoder.container(keyedBy: OldKeys.self).decode([Dated<Effort>].self, forKey: .efforts)
+            paces = old.map { effort in
+                let pace = Pace(effort.value.fitness, for: distance)
+                return Dated(from: effort.from, value: PaceChoice(easy: pace.easyAverage, target: pace.goal))
+            }
+        }
     }
 }

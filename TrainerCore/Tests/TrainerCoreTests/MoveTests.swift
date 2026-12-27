@@ -41,7 +41,7 @@ struct MoveTests {
         #expect(after.plannedKm(0) == after.plan.km(0) - 6)
         for session in (0 ..< 7).flatMap({ after.sessions(on: start + $0) }) { after.finish(session) }
         #expect(after.review(0).done[.run] == 1)
-        #expect(after.review(0).suggestion == nil)
+        #expect(after.review(0).offer == nil)
     }
 
     @Test func runsInAWeekChangePlaces() {
@@ -104,7 +104,7 @@ struct MoveTests {
     @Test func painSendsItBack() {
         var coach = trainer(day: 0)
         coach.bring(1)
-        #expect(coach.proposal(for: .pain, on: start)?.planned.contains { $0.hasPrefix("Hills") } == true)
+        #expect(coach.proposal(for: .pain, on: start)?.planned.contains { $0.text.hasPrefix("Hills") } == true)
         coach.log.feelings[start.number] = .pain
         #expect(!coach.roles(0).contains(.quality))
         #expect(coach.roles(1).contains(.quality))
@@ -112,7 +112,7 @@ struct MoveTests {
 
         var early = trainer(day: -1)
         early.bring(1)
-        #expect(early.proposal(for: .pain, on: start - 1)?.instead == ["Rest"])
+        #expect(early.proposal(for: .pain, on: start - 1)?.instead == [.rest])
     }
 
     @Test func tiredKeepsItLighter() {

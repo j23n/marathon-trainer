@@ -1,7 +1,7 @@
 import Foundation
 import TrainerCore
 
-/// Keeps the plan's settings and log in one file on the iPhone.
+/// Keeps the plan's settings and log in one file on the iPhone. The widgets read a second copy, in a folder they share with the app.
 nonisolated struct Storage: Sendable {
     struct Contents: Codable, Sendable {
         var version = 1
@@ -15,6 +15,19 @@ nonisolated struct Storage: Sendable {
     private var file: URL { folder.appending(path: "trainer.json") }
 
     static func standard() -> Storage { Storage(folder: URL.applicationSupportDirectory.appending(path: "Trainer")) }
+
+    /// Where the copy for the widgets goes. `nil` without the app group's entitlement, as in unsigned builds.
+    static func forWidgets() -> Storage? {
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        // The widgets' own id is the app's with an ending.
+        let app = id.hasSuffix(".widgets") ? String(id.dropLast(8)) : id
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + app).map { Storage(folder: $0) }
+    }
+
+    /// Reads the file and changes nothing, whatever is in it.
+    func peek() -> Contents? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Contents.self, from: $0) }
+    }
 
     func load() -> Contents? {
         guard let data = try? Data(contentsOf: file) else { return nil }

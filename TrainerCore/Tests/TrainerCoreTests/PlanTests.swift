@@ -6,12 +6,16 @@ let today = Day(year: 2026, month: 12, day: 26)
 
 func settings(_ change: (inout PlanSettings) -> Void = { _ in }) -> PlanSettings {
     var made = PlanSettings(raceDay: Day(year: 2027, month: 4, day: 25), today: today)
-    made.setEffort(Effort(.tenK, seconds: 3120), from: nil)
+    made.setPace(PaceChoice(easy: 400, target: 360), from: nil)
     change(&made)
     return made
 }
 
 struct DayTests {
+    @Test func longTimesAreInHours() {
+        #expect([55, 119, 120, 230].map(Formatter.duration) == ["55 min", "119 min", "2 h", "3 h 50 min"])
+    }
+
     @Test func calendar() {
         #expect(today.weekday == 5)
         #expect(PlanSettings.nextMonday(today) == Day(year: 2026, month: 12, day: 28))
@@ -22,11 +26,38 @@ struct DayTests {
 
 struct PaceTests {
     @Test func finishFromTenK() {
-        let pace = Pace(Effort(.tenK, seconds: 3120), for: .full)
-        #expect(Formatter.hours(pace.formula) == "4:03")
+        let pace = Pace(Fitness(running: 3120, km: 10), for: .full)
         #expect(Formatter.hours(pace.finish[0]) == "4:05")
         #expect(Formatter.hours(pace.finish[2]) == "4:22")
         #expect(Formatter.hours(pace.finish[1]) == "4:13")
+        #expect(Formatter(.km).pace(pace.goal) == "6:00 /km")
+    }
+
+    @Test func paceAndFitnessAgree() {
+        for distance in RaceDistance.allCases {
+            for goal in stride(from: 240.0, through: 480, by: 15) {
+                let pace = Pace(Fitness(goal: goal, for: distance), for: distance)
+                #expect(abs(pace.goal - goal) < 0.001)
+                #expect(abs(Pace(Fitness(easy: pace.easyAverage, for: distance), for: distance).goal - goal) < 0.001)
+                #expect(pace.interval < pace.threshold && pace.threshold < pace.goal && pace.goal < pace.easy.lowerBound)
+            }
+        }
+    }
+
+    @Test func aTargetThatIsTooFastDoesNotSetThePace() {
+        let fast = TrainingPlan(settings { $0.setPace(PaceChoice(easy: 400, target: 320), from: nil) })
+        #expect(PaceChoice(easy: 400, target: 320).isTooFast(for: .full))
+        #expect(abs((fast.pace(on: fast.start)?.goal ?? 0) - 357.5) < 0.1)
+        // A slower one than today's is fine.
+        let slow = TrainingPlan(settings { $0.setPace(PaceChoice(easy: 400, target: 390), from: nil) })
+        #expect(!PaceChoice(easy: 400, target: 390).isTooFast(for: .full))
+        #expect(abs((slow.pace(on: slow.start)?.goal ?? 0) - 390) < 0.1)
+    }
+
+    @Test func stepsOfFiveSeconds() {
+        #expect(Formatter(.km).stepped(357.5, by: 1) == 365)
+        #expect(Formatter(.km).stepped(360, by: -1) == 355)
+        #expect(Formatter(.mi).pace(Formatter(.mi).stepped(360, by: 1)) == "9:45 /mi")
     }
 
     @Test func units() {
@@ -115,13 +146,11 @@ struct PlanTests {
     @Test func aShortHalfStillReachesALongRunThatPreparesForIt() {
         #expect(longRuns(shortHalf { $0.weeklyKm = 15 }) == [6, 9, 12, 9, 15, 18, 11])
         for kind in PlanKind.allCases {
-            for injury in Injury.allCases {
-                for weekly in stride(from: 10.0, through: 90, by: 5) {
-                    let plan = shortHalf { $0.plan = kind; $0.injury = injury; $0.weeklyKm = weekly }
-                    let runs = longRuns(plan)
-                    #expect(plan.weekCount == 8)
-                    #expect(16 ... 20 ~= (runs.max() ?? 0), "\(kind) \(injury) from \(weekly): \(runs)")
-                }
+            for weekly in stride(from: 10.0, through: 90, by: 5) {
+                let plan = shortHalf { $0.plan = kind; $0.weeklyKm = weekly }
+                let runs = longRuns(plan)
+                #expect(plan.weekCount == 8)
+                #expect(16 ... 20 ~= (runs.max() ?? 0), "\(kind) from \(weekly): \(runs)")
             }
         }
     }
@@ -141,9 +170,8 @@ struct PlanTests {
 
     @Test func onlyAFastBuildUpWarns() {
         let low = shortHalf { $0.weeklyKm = 15 }
-        #expect(low.warning?.contains("from 6 km to 18 km, about 3 km at a time") == true)
-        #expect(low.warning?.contains("history") == false)
-        #expect(shortHalf { $0.weeklyKm = 15; $0.injury = .knee }.warning?.contains("knee history") == true)
+        #expect(low.warning?.text.contains("by about 3 km at a time") == true)
+        #expect(low.warning?.longest == longRuns(low))
         #expect(shortHalf { $0.weeklyKm = 30 }.warning == nil)
         #expect(TrainingPlan(settings { $0.distance = .half; $0.weeklyKm = 15 }).warning == nil)
     }
@@ -151,8 +179,7 @@ struct PlanTests {
     @Test func aPlanOfAFewWeeksSaysThatItFallsShort() {
         for distance in RaceDistance.allCases {
             let plan = shortHalf { $0.distance = distance; $0.weeklyKm = 10; $0.raceDay = $0.firstMonday + 27 }
-            #expect(plan.warning?.contains("too few weeks") == true)
-            #expect(plan.warning?.contains("grows from") == false)
+            #expect(plan.warning?.title == "There are too few weeks")
         }
     }
 
@@ -203,20 +230,53 @@ struct PlanTests {
         }
     }
 
-    @Test func longRunsHaveGels() {
-        let plan = TrainingPlan(settings { $0.weeklyKm = 45 })
-        let long = (0 ..< plan.weekCount - 1).compactMap { plan.week($0).joined().first { $0.role == .long } }
-        for run in long {
-            let gels = run.watch?.blocks.flatMap(\.parts).filter { $0.name == "Take a gel" }.count ?? 0
-            #expect((run.km ?? 0) > 14 ? gels >= 2 : gels == 0, "\(run.km ?? 0) km has \(gels)")
+    @Test func onlyRunsHaveDetails() {
+        let plan = TrainingPlan(settings())
+        for session in (0 ..< plan.weekCount).flatMap({ plan.week($0).joined() }) {
+            let isRun = session.activity == .run
+            #expect((session.km != nil) == isRun && (session.goal != nil) == isRun && (session.guide != nil) == isRun)
+            #expect((session.minutes != nil) == isRun && session.steps.isEmpty != isRun)
         }
     }
 
-    @Test func racePlanAddsUp() {
+    @Test func beginnersRunByFeel() {
+        for distance in RaceDistance.allCases { for kind in PlanKind.allCases {
+            let plan = TrainingPlan(settings { $0.distance = distance; $0.plan = kind; $0.setPace(PaceChoice(easy: 450, target: 410, isBeginner: true), from: nil) })
+            #expect(plan.pace(on: plan.raceDay) == nil)
+            #expect(RacePlan(plan: plan, on: plan.raceDay) == nil)
+            for run in (0 ..< plan.weekCount).flatMap({ plan.week($0).joined() }) where run.activity == .run {
+                let words = [run.target ?? ""] + run.steps.map(\.detail)
+                #expect(words.allSatisfy { !$0.contains("/km") && !$0.isEmpty }, "\(run.title): \(words)")
+                #expect(run.watch?.blocks.flatMap(\.parts).allSatisfy { $0.pace == nil } == true)
+            }
+        } }
+    }
+
+    @Test func racePlanAddsUp() throws {
         for distance in RaceDistance.allCases {
-            let race = RacePlan(plan: TrainingPlan(settings { $0.distance = distance }), target: 1, on: today)
+            let race = try #require(RacePlan(plan: TrainingPlan(settings { $0.distance = distance }), on: today))
             #expect(race.splits.last?.clock == Formatter.clock(race.time))
-            #expect(race.gels.count == race.gelCount)
         }
+    }
+
+    /// Files from before the target pace hold a race or a hard effort, and fields that are gone.
+    @Test func olderSettingsStillOpen() throws {
+        let new = settings()
+        var old = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(new)) as? [String: Any])
+        old["paces"] = nil
+        old["efforts"] = [["from": today.number + 2, "value": ["reference": "10K", "seconds": 3120.0]], ["from": today.number + 30, "value": ["reference": "Half", "seconds": 6600.0]]]
+        old["injury"] = "knee"
+        old["kit"] = "gym"
+        old["carbs"] = 60
+        old["target"] = 1
+        old["saveToHealth"] = true
+        old["reminders"] = ["daily": true, "evening": false, "beforeLongRun": true, "withReason": true, "morning": 400]
+        let read = try JSONDecoder().decode(PlanSettings.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(read.reminders.morning == 400 && !read.reminders.evening)
+        #expect(read.paces.count == 2 && read.raceDay == new.raceDay)
+        let plan = TrainingPlan(read)
+        #expect(abs((plan.pace(on: plan.start)?.goal ?? 0) - Pace(Fitness(running: 3120, km: 10), for: .full).goal) < 0.001)
+        #expect(abs((plan.pace(on: plan.raceDay)?.goal ?? 0) - Pace(Fitness(running: 6600, km: 21.0975), for: .full).goal) < 0.001)
+        #expect(try JSONDecoder().decode(PlanSettings.self, from: JSONEncoder().encode(read)) == read)
     }
 }

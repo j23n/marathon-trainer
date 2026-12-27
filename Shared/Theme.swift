@@ -18,6 +18,8 @@ enum Theme {
     static let note = Color(hex: 0xDDF3E9)
     static let deep = LinearGradient(colors: [Color(hex: 0x004F3A), Color(hex: 0x00825F)], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let onDeep = Color(hex: 0xD3EFE4)
+    static let onSky = Color(hex: 0x35453F)
+    static let orange = Color(hex: 0xFFEBDC)
 
     /// The color of effort, from 0 to 1.
     static func heat(_ level: Double) -> Color {
@@ -133,21 +135,23 @@ extension ButtonStyle where Self == SideButton { static var side: SideButton { .
 struct StepRow: View {
     let title: String
     let value: String
+    /// Off when the row is part of a card with other things.
+    var isCard = true
     var canLower = true
     var canRaise = true
     let step: (Int) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.footnote).foregroundStyle(Theme.faint)
-                Text(value).font(.title2.weight(.semibold)).monospacedDigit().contentTransition(.numericText())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.semibold))
+                Text(value).font(.body).foregroundStyle(Theme.soft).monospacedDigit().contentTransition(.numericText())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             RoundButton(symbol: "minus", enabled: canLower) { step(-1) }
             RoundButton(symbol: "plus", enabled: canRaise) { step(1) }
         }
-        .card(padding: 14)
+        .modifier(OptionalCard(isOn: isCard))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value)
@@ -155,6 +159,11 @@ struct StepRow: View {
             if direction == .increment, canRaise { step(1) } else if direction == .decrement, canLower { step(-1) }
         }
     }
+}
+
+private struct OptionalCard: ViewModifier {
+    let isOn: Bool
+    func body(content: Content) -> some View { if isOn { content.card(padding: 14) } else { content } }
 }
 
 struct RoundButton: View {
@@ -191,6 +200,17 @@ struct Choice<Value: Hashable>: View {
             .pickerStyle(.segmented)
             .controlSize(.large)
         }
+    }
+}
+
+/// A name on the left and what goes with it on the right.
+struct FieldRow<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        LabeledContent { content } label: { Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink) }
+            .frame(minHeight: 32)
+            .card(padding: 14)
     }
 }
 
@@ -255,7 +275,7 @@ struct SkyHeader: View {
     }
 }
 
-nonisolated private struct Hills: Shape {
+nonisolated struct Hills: Shape {
     let far: Bool
     func path(in rect: CGRect) -> Path {
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.width * x, y: rect.height * y) }

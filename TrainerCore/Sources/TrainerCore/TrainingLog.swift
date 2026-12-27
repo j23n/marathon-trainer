@@ -9,10 +9,12 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
     public var km: Double?
     public var averagePulse: Double?
     public var peakPulse: Double?
+    /// How hard it was, from 1 to 10, as rated on the Watch or in Apple's Fitness app.
+    public var effort: Int?
     /// The planned session the watch started it from, when the watch knows.
     public var sessionID: String?
 
-    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, sessionID: String? = nil) {
+    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
         self.id = id
         self.activity = activity
         self.day = day
@@ -20,6 +22,7 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
         self.km = km
         self.averagePulse = averagePulse
         self.peakPulse = peakPulse
+        self.effort = effort
         self.sessionID = sessionID
     }
 
@@ -33,14 +36,13 @@ public struct Completion: Codable, Hashable, Sendable {
     public var activity: Activity
     public var title: String
     public var km: Double?
-    public var minutes: Int
-    public var aim: Int
-    /// How hard it was, from 1 to 10.
+    /// Runs only, and how hard the plan wanted them.
+    public var minutes: Int?
+    public var aim: Int?
+    /// How hard the person said it was, from 1 to 10. A rating in Apple Health stays with its workout.
     public var effort: Int?
     /// The workout in Apple Health that ticked it off.
     public var workoutID: UUID?
-    /// The workout this app wrote to Apple Health.
-    public var savedID: UUID?
 
     public init(_ session: Session, workoutID: UUID? = nil) {
         day = session.day
@@ -48,12 +50,9 @@ public struct Completion: Codable, Hashable, Sendable {
         title = session.title
         km = session.km
         minutes = session.minutes
-        aim = session.guide.effort
+        aim = session.guide?.effort
         self.workoutID = workoutID
     }
-
-    /// Above 0 was harder than intended.
-    public var gap: Int? { effort.map { $0 - aim } }
 }
 
 /// Everything that happened since the plan started.
@@ -61,8 +60,6 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var feelings: [Int: Feeling] = [:]
     public var easierWeeks: Set<Int> = []
     public var completions: [String: Completion] = [:]
-    /// Finished sets, as "session/exercise/set".
-    public var sets: Set<String> = []
     public var workouts: [UUID: RecordedWorkout] = [:]
     /// Workouts that must not tick a session off again, because the person unticked it.
     public var ignored: Set<UUID> = []
@@ -76,6 +73,8 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var moves: [String: Move] = [:]
     /// Where the plan went on from what was really run, by the first week that changed.
     public var rebuilds: [Int: Rebuild] = [:]
+    /// Weeks whose Monday would have moved the target pace, but the person kept the old one.
+    public var keptPaces: Set<Int> = []
     public init() {}
 
     public init(from decoder: any Decoder) throws {
@@ -83,7 +82,6 @@ public struct TrainingLog: Codable, Hashable, Sendable {
         feelings = try box.decode([Int: Feeling].self, forKey: .feelings)
         easierWeeks = try box.decode(Set<Int>.self, forKey: .easierWeeks)
         completions = try box.decode([String: Completion].self, forKey: .completions)
-        sets = try box.decode(Set<String>.self, forKey: .sets)
         workouts = try box.decode([UUID: RecordedWorkout].self, forKey: .workouts)
         ignored = try box.decode(Set<UUID>.self, forKey: .ignored)
         sent = try box.decode(Set<String>.self, forKey: .sent)
@@ -93,6 +91,19 @@ public struct TrainingLog: Codable, Hashable, Sendable {
         moves = try box.decodeIfPresent([String: Move].self, forKey: .moves) ?? [:]
         // Nor do files from before the plan could be rebuilt.
         rebuilds = try box.decodeIfPresent([Int: Rebuild].self, forKey: .rebuilds) ?? [:]
+        // Nor do files from before the target pace moved by itself.
+        keptPaces = try box.decodeIfPresent(Set<Int>.self, forKey: .keptPaces) ?? []
+    }
+
+    /// How hard a session was, from Apple Health or else from the person.
+    public func effort(of completion: Completion) -> Int? {
+        completion.workoutID.flatMap { workouts[$0]?.effort } ?? completion.effort
+    }
+
+    /// Above 0 was harder than intended.
+    public func gap(of completion: Completion) -> Int? {
+        guard completion.activity == .run, let aim = completion.aim else { return nil }
+        return effort(of: completion).map { $0 - aim }
     }
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }
@@ -116,16 +127,24 @@ public struct TrainingLog: Codable, Hashable, Sendable {
 public struct Baseline: Sendable, Equatable {
     public let weeklyKm: Double
     public let longestKm: Double
-    public let best: Effort?
+    /// The distance of each of the last eight weeks, oldest first.
+    public let weeks: [Double]
+    /// Seconds per km of a typical run, or `nil` when no run was long enough to tell.
+    public let easyPace: Double?
 
     /// - Parameter workouts: the last eight weeks.
     public init?(_ workouts: [RecordedWorkout], today: Day) {
         let runs = workouts.filter { $0.activity == .run && $0.day > today - 56 && $0.day <= today && ($0.km ?? 0) > 0 }
         guard let first = runs.map(\.day).min() else { return nil }
         // Someone who started three weeks ago is averaged over three weeks.
-        let weeks = max(1, (Double(today - first + 1) / 7).rounded(.up))
-        weeklyKm = runs.reduce(0) { $0 + ($1.km ?? 0) } / min(8, weeks)
+        let count = max(1, (Double(today - first + 1) / 7).rounded(.up))
+        weeklyKm = runs.reduce(0) { $0 + ($1.km ?? 0) } / min(8, count)
         longestKm = runs.compactMap(\.km).max() ?? 0
-        best = runs.compactMap(Trainer.effort).min { $0.time(over: 10) < $1.time(over: 10) }
+        var weeks = [Double](repeating: 0, count: 8)
+        for run in runs { weeks[7 - (today - run.day) / 7] += run.km ?? 0 }
+        self.weeks = weeks
+        // Most runs are easy ones, so the one in the middle is too.
+        let paces = runs.filter { ($0.km ?? 0) >= 2 }.compactMap(\.pace).sorted()
+        easyPace = paces.isEmpty ? nil : paces[paces.count / 2]
     }
 }

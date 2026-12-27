@@ -1,31 +1,64 @@
 import Foundation
 
+/// How fast someone is, as the time they could race 10 km in. All paces come from it.
+public struct Fitness: Hashable, Sendable {
+    /// Seconds over 10 km.
+    public let seconds: Double
+
+    public init(seconds: Double) { self.seconds = seconds }
+
+    /// From a race or a run, in seconds and km.
+    public init(running seconds: Double, km: Double) { self.seconds = Pace.riegel(seconds, from: km, to: 10) }
+
+    /// The fitness whose goal pace this is, in seconds per km.
+    public init(goal: Double, for distance: RaceDistance) {
+        self.init(running: goal * distance.km - Pace.marathonExtra(distance), km: distance.km)
+    }
+
+    /// The fitness whose easy runs are this fast on average, in seconds per km.
+    public init(easy: Double, for distance: RaceDistance) {
+        self.init(goal: easy - Pace.easyExtra(distance), for: distance)
+    }
+
+    /// Reads a run as a race result. Short runs say too little.
+    public init?(_ run: RecordedWorkout) {
+        guard run.activity == .run, let km = run.km, km >= 4.9, let pace = run.pace, pace > 150 else { return nil }
+        self.init(running: run.seconds, km: km)
+    }
+
+    public func time(over km: Double) -> Double { Pace.riegel(seconds, from: 10, to: km) }
+    func slowed(by share: Double) -> Fitness { Fitness(seconds: seconds * share) }
+}
+
 /// The training paces and the finish estimate, in seconds per km and seconds.
 public struct Pace: Sendable, Hashable {
     public let easy: ClosedRange<Double>
     public let goal: Double
     public let threshold: Double
     public let interval: Double
-    /// What the classic formula says, before the correction for the marathon.
-    public let formula: Double
-    /// Ambitious, realistic, cautious.
+    /// Ambitious, realistic, cautious, as far apart as at the start of a plan.
     public let finish: [Double]
 
-    public init(_ effort: Effort, for distance: RaceDistance) {
-        formula = effort.time(over: distance.km)
+    public init(_ fitness: Fitness, for distance: RaceDistance) {
+        let formula = fitness.time(over: distance.km)
         // The formula was at least 10 minutes too fast for half of recreational
         // marathoners (PMC5000509), so the marathon range sits above it.
         finish = distance == .full
-            ? [formula + 168, formula + 609, formula + 1187]
+            ? [formula + 168, formula + Self.marathonExtra(distance), formula + 1187]
             : [formula * 0.98, formula, formula * 1.03]
         goal = finish[1] / distance.km
-        interval = effort.time(over: 5) / 5
-        let hour = effort.reference.km * pow(3600 / effort.seconds, 1 / 1.07)
-        threshold = 3600 / hour
-        easy = distance == .full ? goal + 20 ... goal + 65 : goal + 45 ... goal + 90
+        interval = fitness.time(over: 5) / 5
+        threshold = 3600 / (10 * pow(3600 / fitness.seconds, 1 / 1.07))
+        let middle = goal + Self.easyExtra(distance)
+        easy = middle - 22.5 ... middle + 22.5
     }
 
     public var easyAverage: Double { (easy.lowerBound + easy.upperBound) / 2 }
+
+    /// Seconds a realistic finish takes longer than the formula says.
+    static func marathonExtra(_ distance: RaceDistance) -> Double { distance == .full ? 609 : 0 }
+    /// Seconds per km an easy run is slower than goal pace.
+    static func easyExtra(_ distance: RaceDistance) -> Double { distance == .full ? 42.5 : 67.5 }
 
     public static func riegel(_ seconds: Double, from: Double, to: Double) -> Double {
         seconds * pow(to / from, 1.07)
@@ -39,6 +72,9 @@ public struct Formatter: Sendable, Hashable {
     private static let mile = 1.60934
 
     public func value(_ km: Double) -> Double { unit == .mi ? km / Self.mile : km }
+
+    /// A whole distance without its unit.
+    public func number(_ km: Double) -> String { "\(Int(value(km).rounded()))" }
 
     public func distance(_ km: Double, whole: Bool = false) -> String {
         let number = value(km)
@@ -54,6 +90,12 @@ public struct Formatter: Sendable, Hashable {
         Self.clock(convert(range.lowerBound)) + "–" + Self.clock(convert(range.upperBound)) + " /" + unit.rawValue
     }
 
+    /// The next pace up or down on a scale of 5 seconds, in the person's unit.
+    public func stepped(_ pace: Double, by steps: Int) -> Double {
+        let shown = (convert(pace) / 5).rounded() * 5 + Double(steps) * 5
+        return unit == .mi ? shown / Self.mile : shown
+    }
+
     private func convert(_ pace: Double) -> Double { unit == .mi ? pace * Self.mile : pace }
 
     /// 4:13:09, or 6:05 under an hour.
@@ -66,6 +108,12 @@ public struct Formatter: Sendable, Hashable {
     public static func hours(_ seconds: Double) -> String {
         let all = Int((seconds / 60).rounded())
         return String(format: "%d:%02d", all / 60, all % 60)
+    }
+
+    /// "55 min", or "3 h 50 min" from two hours on.
+    public static func duration(_ minutes: Int) -> String {
+        guard minutes >= 120 else { return "\(minutes) min" }
+        return "\(minutes / 60) h" + (minutes % 60 > 0 ? " \(minutes % 60) min" : "")
     }
 
     public static func list(_ items: [String]) -> String {

@@ -1,4 +1,4 @@
-# Marathon Trainer: one iPhone app, the TrainerCore package with the training logic, and the app's
+# Marathon Trainer: one iPhone app with its widgets, the TrainerCore package with the training logic, and the app's
 # unit tests. XcodeGen writes MarathonTrainer.xcodeproj from this file, and git ignores the project.
 name: MarathonTrainer
 
@@ -31,11 +31,12 @@ targets:
   MarathonTrainer:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     dependencies:
       - package: TrainerCore
       - sdk: HealthKit.framework
       - sdk: WorkoutKit.framework
+      - target: MarathonTrainerWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER)
@@ -48,8 +49,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(TRAINER_NAME)
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
-        INFOPLIST_KEY_NSHealthShareUsageDescription: Your runs, heart rate and sleep set your starting point, tick finished sessions off and show how your body is doing. They stay on your iPhone.
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Strength, core and yoga sessions you finish here are saved as workouts, so they count towards your rings.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Your runs with their effort, heart rate and sleep set your starting point, tick finished sessions off and show how your body is doing. They stay on your iPhone.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -57,6 +57,35 @@ targets:
         INFOPLIST_KEY_UIUserInterfaceStyle: Light
         TARGETED_DEVICE_FAMILY: "1"
         # The build number script reads .git (apple-ci README, "Build numbers").
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+      configs:
+        # Only the simulator's sample run saves anything to Apple Health.
+        Debug:
+          INFOPLIST_KEY_NSHealthUpdateUsageDescription: Puts a made-up run into the simulator's Apple Health.
+    postBuildScripts:
+      - name: Build number
+        script: '"$SRCROOT/.apple-ci/build-number.sh"'
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        basedOnDependencyAnalysis: false
+
+  MarathonTrainerWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    dependencies:
+      - package: TrainerCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER).widgets
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Config/MarathonTrainerWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/WidgetsInfo.plist
+        INFOPLIST_KEY_CFBundleDisplayName: $(TRAINER_NAME)
+        TARGETED_DEVICE_FAMILY: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
     postBuildScripts:
       - name: Build number
