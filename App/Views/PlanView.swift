@@ -15,7 +15,7 @@ struct PlanView: View {
     }
 
     private func page(_ trainer: Trainer) -> some View {
-        let plan = trainer.plan, week = picked ?? trainer.week
+        let plan = trainer.plan, week = picked ?? trainer.week, first = max(plan.monday(of: week), plan.start)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -30,7 +30,7 @@ struct PlanView: View {
                         Text(plan.focus(week)).font(.footnote).foregroundStyle(Theme.faint)
                     }
                     Spacer()
-                    Text(plan.monday(of: week).text(.short) + " to " + (plan.monday(of: week) + 6).text(.short)).font(.footnote).foregroundStyle(Theme.faint)
+                    Text(first.text(.short) + " to " + (plan.monday(of: week) + 6).text(.short)).font(.footnote).foregroundStyle(Theme.faint)
                 }
                 agenda(trainer, week)
                 Button("Change strength, core and yoga") { changesMix = true }.buttonStyle(.side)
@@ -51,16 +51,18 @@ struct PlanView: View {
     }
 
     private func agenda(_ trainer: Trainer, _ week: Int) -> some View {
-        VStack(spacing: 0) {
-            ForEach(0 ..< 7, id: \.self) { index in
-                let day = trainer.plan.day(week: week, weekday: index), sessions = trainer.sessions(on: day)
-                if index > 0 { Divider() }
+        // The first week can begin in the middle.
+        let days = (0 ..< 7).map { trainer.plan.day(week: week, weekday: $0) }.filter { $0 >= trainer.plan.start }
+        return VStack(spacing: 0) {
+            ForEach(days) { day in
+                let sessions = trainer.sessions(on: day)
+                if day != days.first { Divider() }
                 Button {
                     model.shownDay = day
                     model.tab = .today
                 } label: {
                     HStack(alignment: .top, spacing: 12) {
-                        Text(Day.names[index]).font(.footnote).foregroundStyle(day == trainer.today ? Theme.green : Theme.faint)
+                        Text(Day.names[day.weekday]).font(.footnote).foregroundStyle(day == trainer.today ? Theme.green : Theme.faint)
                             .fontWeight(day == trainer.today ? .bold : .regular).fixedSize().frame(minWidth: 34, alignment: .leading).padding(.top, 4)
                         VStack(alignment: .leading, spacing: 6) {
                             if sessions.isEmpty { SessionLines(lines: [.rest]).foregroundStyle(Theme.faint) }

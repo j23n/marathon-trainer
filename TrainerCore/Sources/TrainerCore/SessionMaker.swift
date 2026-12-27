@@ -87,7 +87,7 @@ struct SessionMaker {
     private func longRun() -> Session {
         let km = longKm
         // A long run that grows very fast is hard enough at an easy pace.
-        let quick = (phase == .build || phase == .peak) && week % 2 == 1 && !walks && !plan.isAmbitious(week) && km > 14
+        let quick = (phase == .build || phase == .peak) && (week - plan.steadyWeeks) % 2 == 1 && !walks && !plan.isAmbitious(week) && km > 14
         let fast = quick ? (km / 3).rounded() : 0
         let steps = quick
             ? [Step(format.distance(km - fast), soft), Step(format.distance(fast), goalText)]

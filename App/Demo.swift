@@ -18,7 +18,7 @@ enum Demo {
         }
         guard let index = arguments.firstIndex(of: "-demo"), index + 1 < arguments.count, let offset = Int(arguments[index + 1]) else { return nil }
         let start = Day(year: 2026, month: 12, day: 28)
-        var settings = PlanSettings(raceDay: Day(year: 2027, month: 4, day: 25), today: start - 2)
+        var settings = PlanSettings(raceDay: Day(year: 2027, month: 4, day: 25), today: start)
         settings.name = "Alex"
         settings.setPace(PaceChoice(easy: 400, target: 360, isBeginner: arguments.contains("-beginner")), from: nil)
         let today = start + offset

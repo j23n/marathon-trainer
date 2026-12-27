@@ -230,6 +230,8 @@ struct RoadCard: View {
 
     var body: some View {
         let km = (0 ..< plan.weekCount).map(plan.km), top = max(1, km.max() ?? 1), peak = km.firstIndex(of: top) ?? 0
+        // The first few days say little when the plan starts in the middle of a week.
+        let first = plan.firstWholeWeek
         let colors: [Phase: Color] = [.base: Color(hex: 0x8FD3BA), .build: Color(hex: 0x3DB68D), .peak: Color(hex: 0x0A9A6E), .taper: Color(hex: 0x8FD3BA)]
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
@@ -255,8 +257,8 @@ struct RoadCard: View {
                             path.addLine(to: CGPoint(x: area.size.width, y: 100))
                         }
                     }
-                    Text(plan.format.number(km[0])).position(x: 14, y: points[0].y - 11)
-                    if peak > 1 { Text(plan.format.number(top)).position(x: points[peak].x, y: points[peak].y - 11) }
+                    Text(plan.format.number(km[first])).position(x: max(14, points[first].x), y: points[first].y - 11)
+                    if peak > first + 1 { Text(plan.format.number(top)).position(x: points[peak].x, y: points[peak].y - 11) }
                     BadgeView(badge: .race).position(x: area.size.width - 13, y: 20)
                 }
                 .font(.footnote.weight(.semibold))

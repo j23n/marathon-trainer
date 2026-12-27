@@ -146,10 +146,10 @@ public struct PlanSettings: Codable, Hashable, Sendable {
     public var plan = PlanKind.allRound
     public var unit = LengthUnit.km
     public var weeklyKm = 25.0
-    /// 5 is Saturday and 6 is Sunday.
+    /// Monday is 0.
     public var longRunDay = 6
-    /// The first Monday the plan could start, fixed when the plan is made.
-    public var firstMonday: Day
+    /// The day the plan starts, which is the day it was made. It can be in the middle of a week.
+    public private(set) var firstDay: Day
     public private(set) var mixes: [Dated<Mix>]
     public private(set) var paces: [Dated<PaceChoice>]
     public var reminders = ReminderSettings()
@@ -157,19 +157,17 @@ public struct PlanSettings: Codable, Hashable, Sendable {
 
     public init(raceDay: Day, today: Day) {
         self.raceDay = raceDay
-        firstMonday = Self.nextMonday(today)
-        mixes = [Dated(from: firstMonday, value: Mix())]
-        paces = [Dated(from: firstMonday, value: PaceChoice(easy: 450, target: 410))]
+        firstDay = today
+        mixes = [Dated(from: today, value: Mix())]
+        paces = [Dated(from: today, value: PaceChoice(easy: 450, target: 410))]
     }
-
-    public static func nextMonday(_ day: Day) -> Day { day.weekday == 0 ? day : day.monday + 7 }
 
     /// Moves the start of a plan that hasn't been started yet.
     public mutating func restart(today: Day) {
         let mix = latestMix, pace = latestPace
-        firstMonday = Self.nextMonday(today)
-        mixes = [Dated(from: firstMonday, value: mix)]
-        paces = [Dated(from: firstMonday, value: pace)]
+        firstDay = today
+        mixes = [Dated(from: today, value: mix)]
+        paces = [Dated(from: today, value: pace)]
     }
 
     public var latestMix: Mix { mixes.last?.value ?? Mix() }
@@ -178,11 +176,11 @@ public struct PlanSettings: Codable, Hashable, Sendable {
 
     /// `day` is where the change starts. Without one it replaces the choice for the whole plan.
     public mutating func setMix(_ mix: Mix, from day: Day?) {
-        if let day, day > mixes[0].from { mixes.set(mix, from: day) } else { mixes = [Dated(from: firstMonday, value: mix)] }
+        if let day, day > mixes[0].from { mixes.set(mix, from: day) } else { mixes = [Dated(from: firstDay, value: mix)] }
     }
 
     public mutating func setPace(_ pace: PaceChoice, from day: Day?) {
-        if let day, day > paces[0].from { paces.set(pace, from: day) } else { paces = [Dated(from: firstMonday, value: pace)] }
+        if let day, day > paces[0].from { paces.set(pace, from: day) } else { paces = [Dated(from: firstDay, value: pace)] }
     }
 }
 
@@ -190,7 +188,7 @@ public struct PlanSettings: Codable, Hashable, Sendable {
 
 extension PlanSettings {
     private enum CodingKeys: String, CodingKey {
-        case name, distance, raceDay, plan, unit, weeklyKm, longRunDay, firstMonday, mixes, paces, reminders, sendRunsToWatch
+        case name, distance, raceDay, plan, unit, weeklyKm, longRunDay, firstDay, mixes, paces, reminders, sendRunsToWatch
     }
 
     /// Before there was a target pace, the paces came from a race or a hard effort.
@@ -199,7 +197,13 @@ extension PlanSettings {
         var seconds: Double
         var fitness: Fitness { Fitness(running: seconds, km: ["5K": 5, "Half": 21.0975][reference] ?? 10) }
     }
-    private enum OldKeys: String, CodingKey { case efforts }
+    private enum OldKeys: String, CodingKey { case efforts, firstMonday }
+
+    /// Plans used to start on a Monday, and only 20 weeks before a marathon or 14 before a half. The log refers to
+    /// their weeks by number, so they keep that start.
+    private static func oldStart(_ firstMonday: Day, race: Day, _ distance: RaceDistance) -> Day {
+        max(firstMonday, race.monday - (distance == .full ? 19 : 13) * 7)
+    }
 
     public init(from decoder: any Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -210,7 +214,9 @@ extension PlanSettings {
         unit = try box.decode(LengthUnit.self, forKey: .unit)
         weeklyKm = try box.decode(Double.self, forKey: .weeklyKm)
         longRunDay = try box.decode(Int.self, forKey: .longRunDay)
-        firstMonday = try box.decode(Day.self, forKey: .firstMonday)
+        let old = try decoder.container(keyedBy: OldKeys.self)
+        firstDay = try box.decodeIfPresent(Day.self, forKey: .firstDay)
+            ?? Self.oldStart(old.decode(Day.self, forKey: .firstMonday), race: raceDay, distance)
         mixes = try box.decode([Dated<Mix>].self, forKey: .mixes)
         reminders = try box.decode(ReminderSettings.self, forKey: .reminders)
         sendRunsToWatch = try box.decode(Bool.self, forKey: .sendRunsToWatch)
@@ -218,8 +224,7 @@ extension PlanSettings {
             self.paces = paces
         } else {
             let distance = distance
-            let old = try decoder.container(keyedBy: OldKeys.self).decode([Dated<Effort>].self, forKey: .efforts)
-            paces = old.map { effort in
+            paces = try old.decode([Dated<Effort>].self, forKey: .efforts).map { effort in
                 let pace = Pace(effort.value.fitness, for: distance)
                 return Dated(from: effort.from, value: PaceChoice(easy: pace.easyAverage, target: pace.goal))
             }

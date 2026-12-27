@@ -34,6 +34,14 @@ struct AppModelTests {
         #expect(again.trainer?.log.completions[run.id]?.effort == 7)
     }
 
+    @Test func aNewPlanStartsToday() throws {
+        let friday = start + 4, model = try Place().model(on: friday)
+        model.begin(PlanSettings(raceDay: start + 118, today: friday))
+        #expect(model.shownDay == friday)
+        #expect(model.trainer?.stage == .training)
+        #expect(model.trainer?.sessions(on: friday).isEmpty == false)
+    }
+
     @Test func aReopenedSessionIsOpenAgain() throws {
         let model = try Place().model()
         model.begin(settings())
