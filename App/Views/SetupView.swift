@@ -194,7 +194,7 @@ struct SetupView: View {
             Text("With Apple Health connected, your plan begins at your real fitness, and finished workouts tick themselves off.").foregroundStyle(Theme.soft)
             VStack(alignment: .leading, spacing: 8) {
                 Text("I read").font(.headline)
-                Text("Workouts with their distance and effort, heart rate, resting heart rate, and sleep.").font(.subheadline).foregroundStyle(Theme.soft)
+                Text("Workouts with their distance, elevation, calories and effort, heart rate, resting heart rate, and sleep.").font(.subheadline).foregroundStyle(Theme.soft)
                 Text("I never save anything to Apple Health.").font(.subheadline.weight(.semibold))
             }
             .card()

@@ -49,7 +49,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(TRAINER_NAME)
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
-        INFOPLIST_KEY_NSHealthShareUsageDescription: Your runs with their effort, heart rate and sleep set your starting point, tick finished sessions off and show how your body is doing. They stay on your iPhone.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Your workouts with their effort, calories and heart rate, and your sleep set your starting point, tick finished sessions off and show how your body is doing. They stay on your iPhone.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

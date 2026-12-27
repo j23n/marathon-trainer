@@ -256,12 +256,13 @@ final class AppModel {
     }
 
     private static let healthKey = "askedHealth"
-    private static let effortKey = "askedHealthForEffort"
+    /// Set once the person was asked for everything the app reads today.
+    private static let everythingKey = "askedHealthForEnergy"
 
     private func rememberHealthAnswer() {
         hasAnsweredHealth = true
         defaults.set(true, forKey: Self.healthKey)
-        defaults.set(true, forKey: Self.effortKey)
+        defaults.set(true, forKey: Self.everythingKey)
         start()
     }
 
@@ -321,8 +322,8 @@ final class AppModel {
         guard trainer != nil, isConnected else { return }
         // Access can also be given in Settings, without the button in this app.
         if !hasAnsweredHealth, Health.isAvailable, await health.isAnswered() { rememberHealthAnswer() }
-        // Ratings came later than the rest, so whoever connected Apple Health before is asked once more.
-        if hasAnsweredHealth, !tells, !defaults.bool(forKey: Self.effortKey), await health.ask() { defaults.set(true, forKey: Self.effortKey) }
+        // Ratings and calories came later than the rest, so whoever connected Apple Health before is asked once more.
+        if hasAnsweredHealth, !tells, !defaults.bool(forKey: Self.everythingKey), await health.ask() { defaults.set(true, forKey: Self.everythingKey) }
         if hasAnsweredHealth { await readHealth(tells: tells) }
         remindersDeclined = await notifications.isDeclined()
         sync()

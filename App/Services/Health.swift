@@ -4,7 +4,7 @@ import os
 import TrainerCore
 import WorkoutKit
 
-/// Reads runs with their effort, heart rate and sleep from Apple Health. It never saves anything there.
+/// Reads workouts with their effort, calories and heart rate, and sleep from Apple Health. It never saves anything there.
 ///
 /// Apple never says whether someone declined reading, so no data and no permission look the same here.
 nonisolated struct Health: Sendable {
@@ -15,7 +15,8 @@ nonisolated struct Health: Sendable {
 
     private static let reads: Set<HKObjectType> = [
         .workoutType(), HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate),
-        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.workoutEffortScore), HKCategoryType(.sleepAnalysis),
+        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.activeEnergyBurned), HKQuantityType(.workoutEffortScore),
+        HKCategoryType(.sleepAnalysis),
     ]
 
     /// Asks for access, and returns whether the person has answered, now or earlier. It is `false` when iOS never showed its page.
@@ -81,7 +82,9 @@ nonisolated struct Health: Sendable {
                 id: workout.uuid, activity: activity, day: Day(workout.startDate), seconds: workout.duration,
                 km: activity == .run ? workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) : nil,
                 averagePulse: pulse?.averageQuantity()?.doubleValue(for: beats),
-                peakPulse: pulse?.maximumQuantity()?.doubleValue(for: beats), effort: effort, sessionID: session))
+                peakPulse: pulse?.maximumQuantity()?.doubleValue(for: beats),
+                calories: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()),
+                elevation: (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?.doubleValue(for: .meter()), effort: effort, sessionID: session))
         }
         return made
     }
@@ -143,17 +146,18 @@ nonisolated struct Health: Sendable {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    /// A 6.2 km run that just ended, with heart rate, as a Watch would record it.
+    /// A 6.2 km run that just ended, with heart rate, calories and elevation, as a Watch would record it.
     func addSampleRun(end: Date) async {
         let distance = HKQuantityType(.distanceWalkingRunning), pulse = HKQuantityType(.heartRate), rest = HKQuantityType(.restingHeartRate)
-        let sleep = HKCategoryType(.sleepAnalysis)
+        let energy = HKQuantityType(.activeEnergyBurned), sleep = HKCategoryType(.sleepAnalysis)
         let start = end.addingTimeInterval(-44 * 60), beats = HKUnit.count().unitDivided(by: .minute())
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .running
         let builder = HKWorkoutBuilder(healthStore: store, configuration: configuration, device: .local())
         do {
-            try await store.requestAuthorization(toShare: [.workoutType(), distance, pulse, rest, sleep], read: Self.reads)
-            var samples: [HKSample] = [HKQuantitySample(type: distance, quantity: HKQuantity(unit: .meterUnit(with: .kilo), doubleValue: 6.2), start: start, end: end)]
+            try await store.requestAuthorization(toShare: [.workoutType(), distance, pulse, energy, rest, sleep], read: Self.reads)
+            var samples: [HKSample] = [HKQuantitySample(type: distance, quantity: HKQuantity(unit: .meterUnit(with: .kilo), doubleValue: 6.2), start: start, end: end),
+                                       HKQuantitySample(type: energy, quantity: HKQuantity(unit: .kilocalorie(), doubleValue: 436), start: start, end: end)]
             for minute in 0 ..< 44 {
                 let time = start.addingTimeInterval(Double(minute) * 60)
                 samples.append(HKQuantitySample(type: pulse, quantity: HKQuantity(unit: beats, doubleValue: 118 + Double(min(minute, 25))), start: time, end: time))
@@ -166,6 +170,7 @@ nonisolated struct Health: Sendable {
             }
             try await builder.beginCollection(at: start)
             try await builder.addSamples(samples)
+            try await builder.addMetadata([HKMetadataKeyElevationAscended: HKQuantity(unit: .meter(), doubleValue: 48)])
             try await builder.endCollection(at: end)
             _ = try await builder.finishWorkout()
             try await store.save(others)

@@ -96,6 +96,19 @@ public struct Formatter: Sendable, Hashable {
         return unit == .mi ? shown / Self.mile : shown
     }
 
+    /// "48 m", or "157 ft" with miles. `nil` when nothing was measured.
+    public func elevation(_ meters: Double?) -> String? {
+        Self.measured(meters.map { unit == .mi ? $0 / 0.3048 : $0 }).map { "\($0) " + (unit == .mi ? "ft" : "m") }
+    }
+
+    /// "640 kcal". `nil` when nothing was measured.
+    public static func calories(_ kcal: Double?) -> String? { measured(kcal).map { "\($0) kcal" } }
+
+    /// A 0 only means that nobody measured it.
+    private static func measured(_ value: Double?) -> Int? {
+        value.map { Int($0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
     private func convert(_ pace: Double) -> Double { unit == .mi ? pace * Self.mile : pace }
 
     /// 4:13:09, or 6:05 under an hour.

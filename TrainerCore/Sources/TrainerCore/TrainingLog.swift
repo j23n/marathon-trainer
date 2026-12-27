@@ -9,12 +9,16 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
     public var km: Double?
     public var averagePulse: Double?
     public var peakPulse: Double?
+    /// Active energy, in kcal.
+    public var calories: Double?
+    /// Meters climbed.
+    public var elevation: Double?
     /// How hard it was, from 1 to 10, as rated on the Watch or in Apple's Fitness app.
     public var effort: Int?
     /// The planned session the watch started it from, when the watch knows.
     public var sessionID: String?
 
-    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
+    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, calories: Double? = nil, elevation: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
         self.id = id
         self.activity = activity
         self.day = day
@@ -22,6 +26,8 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
         self.km = km
         self.averagePulse = averagePulse
         self.peakPulse = peakPulse
+        self.calories = calories
+        self.elevation = elevation
         self.effort = effort
         self.sessionID = sessionID
     }
