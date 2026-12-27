@@ -12,6 +12,8 @@ final class AppModel {
     private(set) var body: BodyReport?
     private(set) var watchAccess: WatchRuns.Access?
     private(set) var remindersDeclined = false
+    /// A plan in iCloud that isn't the one on this iPhone. It waits for the person's answer.
+    private(set) var foundBackup: Backup?
     /// Whether the person has answered what this app may read and save in Apple Health.
     private(set) var hasAnsweredHealth: Bool
     /// The day on screen in Today.
@@ -23,6 +25,10 @@ final class AppModel {
     private let storage: Storage
     private let defaults: UserDefaults
     private let clock: () -> Date
+    /// `nil` in demos and tests, unless they bring their own.
+    private let cloud: CloudBackup?
+    /// The id of the plan on this iPhone.
+    private var planID = UUID()
     /// Off in demos, so that they never touch the person's Health, Watch or reminders.
     private let isConnected: Bool
     private let health = Health()
@@ -32,15 +38,30 @@ final class AppModel {
     private var syncing: Task<Void, Never>?
     private let log = Logger(subsystem: "MarathonTrainer", category: "Model")
 
-    init(storage: Storage = .standard(), defaults: UserDefaults = .standard, isConnected: Bool = true, clock: @escaping () -> Date = { .now }) {
+    init(storage: Storage = .standard(), defaults: UserDefaults = .standard, isConnected: Bool = true, cloud: (any CloudStore)? = nil, clock: @escaping () -> Date = { .now }) {
         self.storage = storage
         self.defaults = defaults
         self.isConnected = isConnected
         self.clock = clock
+        self.cloud = cloud.map { CloudBackup(store: $0) }
         hasAnsweredHealth = defaults.bool(forKey: Self.healthKey)
         shownDay = Day(clock())
-        if let saved = storage.load() { trainer = Trainer(saved.settings, log: saved.log, today: today) }
-        if let trainer, today < trainer.plan.start, trainer.sessions(on: today).isEmpty { shownDay = trainer.plan.start }
+        if let saved = storage.load() { open(saved) }
+        shownDay = firstShownDay
+        checkBackup()
+        self.cloud?.watch { [weak self] in self?.checkBackup() }
+    }
+
+    /// Today, or the plan's first day while nothing is planned before it.
+    private var firstShownDay: Day {
+        guard let trainer, today < trainer.plan.start, trainer.sessions(on: today).isEmpty else { return today }
+        return trainer.plan.start
+    }
+
+    private func open(_ saved: Storage.Contents) {
+        trainer = Trainer(saved.settings, log: saved.log, today: today)
+        planID = saved.plan ?? planID
+        if saved.plan == nil { saveFile() }
     }
 
     #if DEBUG
@@ -62,24 +83,45 @@ final class AppModel {
 
     private func set(_ settings: PlanSettings, _ record: TrainingLog) {
         trainer = Trainer(settings, log: record, today: today)
-        do {
-            try storage.save(.init(settings: settings, log: record))
-        } catch {
-            log.error("Saving failed: \(error)")
-        }
+        save()
         sync()
     }
 
-    func begin(_ settings: PlanSettings) {
-        storage.setAside("earlier-plan")
-        set(settings, TrainingLog())
-        shownDay = max(today, trainer?.plan.start ?? today)
-        tab = .today
-        Task {
-            if isConnected, !settings.reminders.isOff { remindersDeclined = await !notifications.ask() }
-            if settings.sendRunsToWatch { await askForWatch() }
-            await refresh()
+    private func save() {
+        saveFile()
+        backUp()
+    }
+
+    private func saveFile() {
+        guard let trainer else { return }
+        do {
+            try storage.save(.init(plan: planID, settings: trainer.settings, log: trainer.log))
+        } catch {
+            log.error("Saving failed: \(error)")
         }
+    }
+
+    func begin(_ settings: PlanSettings) {
+        // Whoever sets up a new plan has passed the one in iCloud by.
+        forgetFoundBackup()
+        replace(with: settings, TrainingLog(), id: UUID())
+        Task { await askForAccess() }
+    }
+
+    private func replace(with settings: PlanSettings, _ record: TrainingLog, id: UUID) {
+        storage.setAside("earlier-plan")
+        planID = id
+        set(settings, record)
+        shownDay = firstShownDay
+        tab = .today
+    }
+
+    /// Asks for what the plan's settings need, then catches up.
+    private func askForAccess() async {
+        guard let settings = trainer?.settings else { return }
+        if isConnected, !settings.reminders.isOff { remindersDeclined = await !notifications.ask() }
+        if settings.sendRunsToWatch { await askForWatch() }
+        await refresh()
     }
 
     func update(_ edit: (inout PlanSettings) -> Void) { change { settings, _ in edit(&settings) } }
@@ -154,6 +196,50 @@ final class AppModel {
         }
     }
 
+    // MARK: The backup in iCloud
+
+    private static let declinedKey = "declinedBackups"
+
+    /// Looks for a plan in iCloud that this iPhone doesn't have.
+    private func checkBackup() {
+        guard let backup = cloud?.load() else { return foundBackup = nil }
+        let isDeclined = (defaults.stringArray(forKey: Self.declinedKey) ?? []).contains(backup.plan.uuidString)
+        foundBackup = trainer == nil || (backup.plan != planID && !isDeclined) ? backup : nil
+    }
+
+    /// Saves this iPhone's plan to iCloud, unless another one there still waits for an answer.
+    private func backUp() {
+        guard let cloud, let trainer, foundBackup == nil else { return }
+        do {
+            try cloud.save(Backup(of: planID, trainer.settings, log: trainer.log, saved: now))
+        } catch {
+            log.error("Saving to iCloud failed: \(error)")
+        }
+    }
+
+    /// Goes on with a plan from iCloud. A plan that's already here is set aside.
+    func restore(_ backup: Backup, injury: Injury) {
+        foundBackup = nil
+        replace(with: backup.settings(name: trainer?.settings.name ?? "", injury: injury), backup.log, id: backup.plan)
+        Task {
+            // iOS forgets what was allowed when the app is deleted.
+            if isConnected, !hasAnsweredHealth { _ = await connectHealth() }
+            await askForAccess()
+        }
+    }
+
+    /// Keeps the plan on this iPhone, which then takes the other one's place in iCloud.
+    func declineBackup() {
+        forgetFoundBackup()
+        backUp()
+    }
+
+    private func forgetFoundBackup() {
+        guard let backup = foundBackup else { return }
+        defaults.set((defaults.stringArray(forKey: Self.declinedKey) ?? []) + [backup.plan.uuidString], forKey: Self.declinedKey)
+        foundBackup = nil
+    }
+
     // MARK: Apple Health
 
     enum HealthAnswer: Equatable {
@@ -202,7 +288,11 @@ final class AppModel {
     /// Catches up with the clock and Apple Health.
     func refresh() async {
         // The file can't be read when iOS starts the app before the iPhone was first unlocked.
-        if trainer == nil, let saved = storage.load() { trainer = Trainer(saved.settings, log: saved.log, today: today) }
+        if trainer == nil, let saved = storage.load() {
+            open(saved)
+            checkBackup()
+        }
+        if cloud?.isEmpty == true { backUp() }
         guard let current = trainer else { return }
         if current.today != today {
             if shownDay == current.today { shownDay = today }
@@ -277,7 +367,7 @@ final class AppModel {
             if var next = self.trainer, !sent.isEmpty, sent.contains(where: { next.log.watchRuns[$0.key] != $0.value }) {
                 next.log.watchRuns.merge(sent) { $1 }
                 self.trainer = next
-                try? storage.save(.init(settings: next.settings, log: next.log))
+                save()
             }
         }
     }

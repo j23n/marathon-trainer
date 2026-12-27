@@ -169,15 +169,18 @@ extension Trainer {
         if isBehind {
             guard isLess || isShort && shares[1] >= 0.5 else { return nil }
             // Two weeks off cost some fitness, but not all of it.
-            if isLess { base.weeklyKm *= max(0.5, share) }
+            if isLess { base.weeklyKm = (base.weeklyKm * max(0.5, share)).rounded() }
             base.longKm = min(base.longKm, max(base.longKm * 0.5, longest))
         } else {
             guard !isShort, isMore || longest > longAim * 1.25 else { return nil }
             // More is only a good sign when it didn't hurt.
             guard !(0 ..< 14).contains(where: { [.pain, .ache].contains(log.feeling(on: end - $0)) }) else { return nil }
-            if isMore { base.weeklyKm *= min(1.5, share) }
+            if isMore { base.weeklyKm = (base.weeklyKm * min(1.5, share)).rounded() }
             base.longKm = max(base.longKm, longest)
         }
+
+        // Whole km, because a rebuild goes to iCloud with the plan and a recorded run's exact distance must not.
+        base.longKm = base.longKm.rounded()
 
         var changed = log
         changed.rebuilds[next] = base

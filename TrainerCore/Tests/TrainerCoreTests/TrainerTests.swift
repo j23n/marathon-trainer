@@ -212,6 +212,14 @@ struct RebuildTests {
         if case .rebuild = coach(weeks: 1, share: 0.6).review(0).suggestion { Issue.record("offered after one week") }
     }
 
+    /// The offer is stored and backed up, so it mustn't hold what Apple Health recorded to the meter.
+    @Test func anOfferHoldsWholeKilometers() throws {
+        for share in [0.63, 1.37] {
+            guard case let .rebuild(base, _) = coach(share: share).review(1).suggestion else { Issue.record("no offer at \(share)"); continue }
+            #expect(base.weeklyKm == base.weeklyKm.rounded() && base.longKm == base.longKm.rounded())
+        }
+    }
+
     @Test func aLostWeekAfterAGoodOneOnlyMakesTheNextEasier() {
         var ill = coach(weeks: 1, share: 1)
         ill = Trainer(ill.settings, log: ill.log, today: start + 14)
@@ -242,7 +250,8 @@ struct RebuildTests {
 
     @Test func twoWeeksOffStepBackByHalfAtMost() throws {
         let before = coach(share: 0), after = try #require(accepted(before))
-        #expect(after.plan.volume(2) >= before.plan.volume(2) * 0.5)
+        // It goes on from whole km.
+        #expect(after.plan.volume(2) >= before.plan.volume(2) * 0.5 - 1)
         #expect(after.plan.longKm(2) <= 9)
     }
 

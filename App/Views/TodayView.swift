@@ -46,6 +46,7 @@ struct TodayView: View {
                           small: day.text(.full), title: greeting(trainer, day), text: trainer.verdict(on: day, body: model.body))
                 VStack(spacing: 14) {
                     WeekStrip(trainer: trainer)
+                    if let backup = model.foundBackup { BackupCard(backup: backup) }
                     if day == trainer.today, let complaint = trainer.openComplaint {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(complaint).font(.subheadline)

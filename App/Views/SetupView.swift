@@ -9,6 +9,8 @@ struct SetupView: View {
     @State private var step = Step.race
     @State private var health = HealthState.open
     @State private var watch: Bool
+    /// The backup that was on the first page when the person went on. One that arrives later still shows.
+    @State private var passedBackup: UUID?
     /// Set when a plan already exists, so the intake can be left without changing it.
     private let isRedo: Bool
 
@@ -31,6 +33,7 @@ struct SetupView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if !isRedo, let backup = model.foundBackup, step == .race || backup.plan != passedBackup { BackupCard(backup: backup) }
                     switch step {
                     case .race: race
                     case .health: healthStep
@@ -111,6 +114,7 @@ struct SetupView: View {
     private func move(_ by: Int) { withAnimation { step = Step(rawValue: step.rawValue + by) ?? step } }
 
     private func next() {
+        if step == .race { passedBackup = model.foundBackup?.plan }
         guard step == .ready else { return move(1) }
         draft.name = draft.name.trimmingCharacters(in: .whitespaces)
         draft.sendRunsToWatch = watch

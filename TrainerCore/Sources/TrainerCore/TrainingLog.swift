@@ -104,10 +104,10 @@ public struct TrainingLog: Codable, Hashable, Sendable {
         return (recorded + byHand).max() ?? 0
     }
 
-    /// What was run between two days, counting recorded runs once.
+    /// What was run between two days, counting recorded runs once. A finished run whose recording isn't here counts as planned.
     public func km(from: Day, through: Day) -> Double {
         let recorded = workouts.values.filter { $0.activity == .run && $0.day >= from && $0.day <= through }
-        let byHand = completions.values.filter { $0.activity == .run && $0.workoutID == nil && $0.day >= from && $0.day <= through }
+        let byHand = completions.values.filter { $0.activity == .run && $0.workoutID.flatMap { workouts[$0] } == nil && $0.day >= from && $0.day <= through }
         return recorded.reduce(0) { $0 + ($1.km ?? 0) } + byHand.reduce(0) { $0 + ($1.km ?? 0) }
     }
 }
