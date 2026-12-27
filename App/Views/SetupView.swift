@@ -77,6 +77,9 @@ struct SetupView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
                 .background(Theme.page)
+                .background(alignment: .top) {
+                    LinearGradient(colors: [Theme.page.opacity(0), Theme.page], startPoint: .top, endPoint: .bottom).frame(height: 24).offset(y: -24).allowsHitTesting(false)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -161,6 +164,8 @@ struct SetupView: View {
         DatePicker(selection: raceDate, in: (model.today + 21).date() ... (model.today + 730).date(), displayedComponents: .date) {
             Text("Race day").font(.body.weight(.semibold))
         }
+        // Dates look the same on every page, whatever the iPhone's region.
+        .environment(\.locale, Locale(identifier: "en_GB"))
         .card(padding: 14)
         HStack(spacing: 14) {
             Text("\(plan.weekCount)").font(.system(size: 44, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.green)

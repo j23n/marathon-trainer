@@ -115,7 +115,8 @@ private struct Celebration: View {
         .background {
             Confetti().offset(y: isPicture || hasFallen || still ? 0 : -400).opacity(isPicture || hasFallen || still ? 1 : 0)
         }
-        .background(Theme.deep)
+        // From top to bottom, so that it goes on from the plain color above it.
+        .background(LinearGradient(colors: [Color(hex: 0x004F3A), Color(hex: 0x00825F)], startPoint: .top, endPoint: .bottom))
         .clipShape(.rect(bottomLeadingRadius: isPicture ? 0 : 32, bottomTrailingRadius: isPicture ? 0 : 32))
         .onAppear { withAnimation(.easeOut(duration: 1.6)) { hasFallen = true } }
         .accessibilityElement(children: .combine)
@@ -131,7 +132,11 @@ private struct Confetti: View {
             for piece in 0 ..< 70 {
                 let spread = { (step: Int, count: Int) in Double(piece * step % count) / Double(count) }
                 var layer = context
-                layer.translateBy(x: spread(37, 71) * size.width, y: spread(23, 67) * size.height * 0.75)
+                let down = spread(23, 67) * 0.75
+                var across = spread(37, 71)
+                // Beside the words the pieces keep to the edges.
+                if down > 0.36 { across = across < 0.5 ? across * 0.2 : 0.88 + (across - 0.5) * 0.2 }
+                layer.translateBy(x: across * size.width, y: down * size.height)
                 layer.rotate(by: .degrees(spread(41, 73) * 80))
                 let shape = Path(roundedRect: CGRect(x: 0, y: 0, width: 6 + Double(piece % 3) * 2, height: 5 + Double(piece % 4) * 2), cornerRadius: 2)
                 layer.fill(shape, with: .color(Color(hex: Self.colors[piece % Self.colors.count])))

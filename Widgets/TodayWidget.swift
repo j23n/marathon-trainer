@@ -45,7 +45,8 @@ private struct TodayWidgetView: View {
                 if open.count > 1 { Text("Then " + TrainerCore.Formatter.list(open.dropFirst().map(\.title))).foregroundStyle(.secondary) }
             } else {
                 Text(sessions.isEmpty ? trainer.emptyTitle : "All done").font(.headline).widgetAccentable()
-                Text(trainer.tomorrow).foregroundStyle(.secondary)
+                Text(trainer.tomorrow == nil ? "Nothing planned tomorrow" : "Tomorrow").foregroundStyle(.secondary)
+                if let next = trainer.tomorrow { Text(next).foregroundStyle(.secondary) }
             }
         }
         .lineLimit(1)
@@ -58,7 +59,8 @@ private struct TodayWidgetView: View {
             corner(.rest) {
                 Text(trainer.today.text(.weekday)).font(.footnote.weight(.semibold)).foregroundStyle(Activity.strength.strongColor)
                 Text(trainer.emptyTitle).font(.subheadline.weight(.semibold)).padding(.top, 8)
-                Text(trainer.tomorrow).font(.footnote).foregroundStyle(Theme.soft).padding(.top, 6).padding(.trailing, 20)
+                Text(trainer.tomorrow == nil ? "Nothing planned tomorrow" : "Tomorrow").font(.footnote).foregroundStyle(Theme.soft).padding(.top, 6)
+                if let next = trainer.tomorrow { Text(next).font(.footnote.weight(.semibold)).foregroundStyle(Theme.soft).lineLimit(1).minimumScaleFactor(0.75) }
             }
             .widget(.today, background: LinearGradient(colors: [Color(hex: 0xE3E5FC), Color(hex: 0xF6F6FF)], startPoint: .top, endPoint: .bottom))
         } else if trainer.isDone(trainer.today) {
@@ -71,6 +73,17 @@ private struct TodayWidgetView: View {
                 Text("All done. Nice work.").font(.subheadline.weight(.semibold)).padding(.top, 8).frame(maxWidth: 90, alignment: .leading)
             }
             .widget(.today)
+        } else if let first = sessions.first(where: { !trainer.isDone($0) }), first.shape.isEmpty {
+            corner(.ready) {
+                HStack {
+                    Text("Today").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
+                    Spacer()
+                    BadgeView(badge: first.badge, size: 28)
+                }
+                Text(TrainerCore.Formatter.list(sessions.filter { !trainer.isDone($0) }.map(\.title))).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8).padding(.top, 8)
+                Text("Your own routine").font(.footnote).foregroundStyle(Theme.faint).padding(.top, 2)
+            }
+            .widget(.today)
         } else if let first = sessions.first(where: { !trainer.isDone($0) }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -78,10 +91,10 @@ private struct TodayWidgetView: View {
                     Spacer()
                     BadgeView(badge: first.badge, size: 28)
                 }
-                if first.shape.isEmpty { Spacer() } else { EffortShape(stretches: first.shape, height: 34).padding(.top, 10).padding(.bottom, 8) }
+                EffortShape(stretches: first.shape, height: 34).padding(.top, 10).padding(.bottom, 8)
                 Text(first.title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
                 Text(trainer.detail([first] + sessions.filter { !trainer.isDone($0) && $0.id != first.id })).font(.footnote).foregroundStyle(Theme.faint).lineLimit(2).minimumScaleFactor(0.8)
-                if !first.shape.isEmpty { Spacer(minLength: 0) }
+                Spacer(minLength: 0)
             }
             .padding(14)
             .foregroundStyle(Theme.ink)
@@ -126,7 +139,7 @@ private struct MediumDay: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(sessions.first?.title ?? trainer.emptyTitle).font(.headline).lineLimit(1)
-                    Text(sessions.isEmpty ? trainer.tomorrow : trainer.isDone(trainer.today) ? "All done. Nice work." : trainer.detail(sessions)).font(.footnote).foregroundStyle(Theme.faint).lineLimit(1)
+                    Text(sessions.isEmpty ? trainer.tomorrowLine : trainer.isDone(trainer.today) ? "All done. Nice work." : trainer.detail(sessions)).font(.footnote).foregroundStyle(Theme.faint).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 MascotFace(size: 32)
@@ -150,7 +163,7 @@ private struct LargeDay: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(trainer.today.text(.full)).font(.footnote).foregroundStyle(Theme.onSky)
                     Text(sessions.first?.title ?? trainer.emptyTitle).font(.title2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
-                    Text(sessions.first?.summary(trainer.format) ?? (sessions.isEmpty ? trainer.tomorrow : "Your own routine")).font(.subheadline).foregroundStyle(Color(hex: 0x24332D))
+                    Text(sessions.first?.summary(trainer.format) ?? (sessions.isEmpty ? trainer.tomorrow.map { "Tomorrow\n" + $0 } ?? "Nothing planned tomorrow" : "Your own routine")).font(.subheadline).foregroundStyle(Color(hex: 0x24332D))
                 }
                 Spacer(minLength: 100)
             }
@@ -165,7 +178,11 @@ private struct LargeDay: View {
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                if let first = sessions.first {
+                if sessions.count < 2, sessions.first?.shape.isEmpty != false {
+                    // One session without a run is all said above, which leaves room for the days ahead.
+                    Text("Coming up").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
+                    DayRows(trainer: trainer, days: 1 ... 3, isShort: false)
+                } else if let first = sessions.first {
                     if !first.shape.isEmpty { EffortShape(stretches: first.shape, height: 50) }
                     if let target = first.target { Text("\(Text("Target: ").fontWeight(.semibold))\(target)").font(.subheadline).lineLimit(1).minimumScaleFactor(0.7) }
                     ForEach(first.activity == .run ? Array(sessions.dropFirst().prefix(2)) : Array(sessions.prefix(3))) { session in
@@ -178,8 +195,6 @@ private struct LargeDay: View {
                             Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(done ? session.activity.color : Color(hex: 0x74827C))
                         }
                     }
-                } else {
-                    Text(trainer.restText(on: trainer.today)).font(.subheadline).foregroundStyle(Theme.soft)
                 }
                 Spacer(minLength: 0)
                 WeekRow(trainer: trainer)
@@ -194,11 +209,9 @@ extension Trainer {
     /// What today is when nothing is planned.
     var emptyTitle: String { today < plan.start ? "Before the plan" : today > plan.raceDay ? "After the race" : "Rest day" }
 
-    /// "Tomorrow: Hills, 6 km"
-    var tomorrow: String {
-        let next = sessions(on: today + 1)
-        return next.isEmpty ? "Nothing planned tomorrow" : "Tomorrow: " + next[0].text(format)
-    }
+    /// "Hills, 6 km", or `nil` when nothing is planned tomorrow.
+    var tomorrow: String? { sessions(on: today + 1).first?.text(format) }
+    var tomorrowLine: String { tomorrow.map { "Tomorrow: " + $0 } ?? "Nothing planned tomorrow" }
 }
 
 struct NextDaysWidget: Widget {
@@ -217,34 +230,53 @@ private struct NextDays: View {
     let trainer: Trainer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Next three days").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
                 Spacer()
                 Text(trainer.countdown).font(.footnote).foregroundStyle(Theme.faint)
             }
-            ForEach(0 ..< 3, id: \.self) { ahead in
-                let day = trainer.today + ahead, sessions = trainer.sessions(on: day)
-                HStack(alignment: .top, spacing: 8) {
-                    Text(Day.names[day.weekday]).font(.footnote.weight(ahead == 0 ? .bold : .regular)).foregroundStyle(ahead == 0 ? Theme.green : Theme.faint).frame(width: 34, alignment: .leading)
-                    // Two lines a day are all there is room for.
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let first = sessions.first {
-                            SessionLines(lines: [first.line(trainer.format)], size: 18)
-                            if sessions.count == 2 { SessionLines(lines: [sessions[1].line(trainer.format)], size: 18) }
-                            if sessions.count > 2 { SessionLines(lines: [Line(badge: sessions[1].badge, text: TrainerCore.Formatter.list(sessions.dropFirst().map(\.title)))], size: 18) }
-                        } else {
-                            SessionLines(lines: [.rest], size: 18)
-                        }
-                    }
-                    .font(.footnote)
-                    .lineLimit(1)
-                }
+            // Smaller iPhones have smaller widgets, with room for one line a day.
+            ViewThatFits(in: .vertical) {
+                DayRows(trainer: trainer, days: 0 ... 2, isShort: false)
+                DayRows(trainer: trainer, days: 0 ... 2, isShort: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .foregroundStyle(Theme.ink)
         .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+}
+
+/// Days below each other with their sessions, on two lines at most, or on one when it's short.
+private struct DayRows: View {
+    let trainer: Trainer
+    /// Counted from today.
+    let days: ClosedRange<Int>
+    let isShort: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(days), id: \.self) { ahead in
+                let day = trainer.today + ahead
+                HStack(alignment: .top, spacing: 8) {
+                    Text(Day.names[day.weekday]).fontWeight(ahead == 0 ? .bold : .regular).foregroundStyle(ahead == 0 ? Theme.green : Theme.faint).frame(width: 34, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(lines(trainer.sessions(on: day)).enumerated()), id: \.offset) { _, line in SessionLines(lines: [line], size: 16) }
+                    }
+                }
+            }
+        }
+        .font(.footnote)
+        .lineLimit(1)
+    }
+
+    private func lines(_ sessions: [Session]) -> [Line] {
+        guard let first = sessions.first else { return [.rest] }
+        let others = sessions.dropFirst().map(\.title), line = first.line(trainer.format)
+        if others.isEmpty { return [line] }
+        if isShort { return [Line(badge: line.badge, text: line.text + ", then " + TrainerCore.Formatter.list(others))] }
+        return [line, Line(badge: sessions[1].badge, text: TrainerCore.Formatter.list(others))]
     }
 }

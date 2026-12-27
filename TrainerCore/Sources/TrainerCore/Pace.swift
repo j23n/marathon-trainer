@@ -110,6 +110,12 @@ public struct Formatter: Sendable, Hashable {
         return String(format: "%d:%02d", all / 60, all % 60)
     }
 
+    /// "55 min", or "3 h 50 min" from two hours on.
+    public static func duration(_ minutes: Int) -> String {
+        guard minutes >= 120 else { return "\(minutes) min" }
+        return "\(minutes / 60) h" + (minutes % 60 > 0 ? " \(minutes % 60) min" : "")
+    }
+
     public static func list(_ items: [String]) -> String {
         items.count > 1 ? items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1] : items.first ?? ""
     }

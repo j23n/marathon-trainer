@@ -108,7 +108,7 @@ struct ReviewSheet: View {
                 .font(.footnote).foregroundStyle(Theme.faint)
                 Divider()
                 row("Distance", done.km.map { format.distance($0) } ?? "", workout.km.map { format.distance($0) } ?? "")
-                row("Time", done.minutes.map { "About \($0) min" } ?? "", TrainerCore.Formatter.clock(workout.seconds))
+                row("Time", done.minutes.map { "About " + TrainerCore.Formatter.duration($0) } ?? "", TrainerCore.Formatter.clock(workout.seconds))
                 if let pace = workout.pace { row("Average pace", (session?.badge == .easy ? trainer.plan.pace(on: done.day) : nil).map { format.pace($0.easy) } ?? "", format.pace(pace)) }
                 if let beats = workout.averagePulse { row("Average heart rate", "", "\(Int(beats.rounded()))") }
             }

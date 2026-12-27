@@ -109,7 +109,7 @@ private struct FinishWidgetView: View {
                 .foregroundStyle(Theme.onSky)
                 .padding(.horizontal, isSmall ? 14 : 16).padding(.top, 12)
                 Spacer(minLength: 0)
-                FinishScene(estimate: now, start: isSmall ? nil : start, height: isSmall ? 70 : 92, mascotWidth: isSmall ? 40 : 50)
+                FinishScene(estimate: now, start: isSmall ? nil : start, height: isSmall ? 64 : 92, mascotWidth: isSmall ? 34 : 50)
             }
             .widget(.progress, background: LinearGradient(colors: [Color(hex: 0xD5F2E7), Color(hex: 0xF1FAF6)], startPoint: .top, endPoint: .bottom))
         } else if entry.trainer != nil {

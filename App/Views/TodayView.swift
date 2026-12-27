@@ -65,13 +65,14 @@ struct TodayView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if day != trainer.today, trainer.stage != .waiting || !trainer.sessions(on: trainer.today).isEmpty {
-                    Button("Today") { withAnimation { model.shownDay = trainer.today } }
+                    Button("Today") { withAnimation { model.shownDay = trainer.today } }.tint(isOver ? .white : Theme.green)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Settings", systemImage: "gearshape") { sheet = .settings }
+                Button("Settings", systemImage: "gearshape") { sheet = .settings }.tint(isOver ? .white : Theme.green)
             }
         }
+        .toolbarColorScheme(isOver ? .dark : nil, for: .navigationBar)
         .refreshable { await model.refresh() }
         .sensoryFeedback(.success, trigger: trainer.log.completions.count) { $1 > $0 }
     }
@@ -310,7 +311,7 @@ struct RunShape: View {
             HStack {
                 Text("Start")
                 Spacer()
-                if let minutes = session.minutes { Text("About \(minutes) min") }
+                if let minutes = session.minutes { Text("About " + TrainerCore.Formatter.duration(minutes)) }
             }
             .font(.caption).foregroundStyle(Theme.faint).accessibilityHidden(true)
         }

@@ -142,7 +142,7 @@ public struct Session: Identifiable, Hashable, Sendable {
     /// "6 km, about 40 min"
     public func summary(_ format: Formatter) -> String? {
         guard let km else { return nil }
-        return format.distance(km) + (minutes.map { ", about \($0) min" } ?? "")
+        return format.distance(km) + (minutes.map { ", about " + Formatter.duration($0) } ?? "")
     }
 }
 

@@ -201,7 +201,7 @@ struct PaceLadder: View {
                 Text("per " + format.unit.rawValue).font(.footnote).foregroundStyle(Theme.faint)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                step("Easy, long", format.pace(pace.easy).replacingOccurrences(of: "–", with: "–\n"), .easy, 54)
+                step("Easy, long", format.pace(pace.easy), .easy, 54)
                 step("Goal", format.pace(pace.goal), .goal, 78)
                 step("Threshold", format.pace(pace.threshold), .threshold, 100)
                 step("Intervals", format.pace(pace.interval), .intervals, 122)
@@ -212,7 +212,7 @@ struct PaceLadder: View {
 
     private func step(_ name: String, _ value: String, _ badge: Badge, _ height: CGFloat) -> some View {
         VStack(spacing: 5) {
-            Text(value.replacingOccurrences(of: " /" + format.unit.rawValue, with: "")).font(.subheadline.weight(.semibold)).monospacedDigit().multilineTextAlignment(.center)
+            Text(value.replacingOccurrences(of: " /" + format.unit.rawValue, with: "")).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             RoundedRectangle(cornerRadius: 12).fill(badge.color).frame(height: height)
                 .overlay(alignment: .bottom) { BadgeView(badge: badge, size: 30).padding(.bottom, 6) }
             Text(name).font(.caption).foregroundStyle(Theme.soft)
