@@ -42,8 +42,8 @@ public enum Role: String, Codable, Sendable {
     public var isKey: Bool { self == .long || self == .quality || self == .goalPace }
 }
 
-/// The picture that stands for a kind of session.
-public enum Badge: String, CaseIterable, Sendable {
+/// The picture that stands for a kind of session. The log keeps its raw value, so never change one.
+public enum Badge: String, Codable, CaseIterable, Sendable {
     case intervals, hills, threshold, goal, easy, long, race, strength, core, yoga, rest
 }
 

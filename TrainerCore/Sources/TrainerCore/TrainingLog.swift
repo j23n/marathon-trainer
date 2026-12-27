@@ -49,6 +49,8 @@ public struct Completion: Codable, Hashable, Sendable {
     public var effort: Int?
     /// The workout in Apple Health that ticked it off.
     public var workoutID: UUID?
+    /// `nil` in files from before it was kept.
+    public var badge: Badge?
 
     public init(_ session: Session, workoutID: UUID? = nil) {
         day = session.day
@@ -58,6 +60,7 @@ public struct Completion: Codable, Hashable, Sendable {
         minutes = session.minutes
         aim = session.guide?.effort
         self.workoutID = workoutID
+        badge = session.badge
     }
 }
 
