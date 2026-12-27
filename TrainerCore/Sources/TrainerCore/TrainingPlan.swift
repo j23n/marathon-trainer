@@ -272,7 +272,7 @@ extension TrainingPlan {
         return [
             ("Starts at \(format.distance(settings.weeklyKm, whole: true)) a week", "That is about what you run now, so week one will feel familiar."),
             isAmbitious
-                ? ("Builds your long run to \(format.distance(peakLong, whole: true))", "That is what gets you ready for the distance." + (settings.injury == .none ? "" : " Because of your \(settings.injury.history) history, I have also added one exercise for it to each strength session."))
+                ? ("Builds your long run to \(format.distance(peakLong, whole: true))", (fallsShort ? "That is as far as I can take it in this time." : "That is what gets you ready for the distance.") + (settings.injury == .none ? "" : " Because of your \(settings.injury.history) history, I have also added one exercise for it to each strength session."))
                 : settings.injury == .none
                 ? ("Grows by about 8% a week", "With an easier week every fourth, so your body keeps up.")
                 : ("Grows more slowly, about 6% a week", "Because of your \(settings.injury.history) history. I have also added one exercise for it to each strength session."),
@@ -285,13 +285,18 @@ extension TrainingPlan {
     /// The longest run before the race, unless weeks are made easier.
     private var peakLong: Double { (firstLong + longStep * Double(climbs(before: buildUp - 1))).rounded() }
 
+    /// Whether even the fastest build-up leaves the longest run far from the race's distance.
+    private var fallsShort: Bool { peakLong < settings.distance.km * 0.55 }
+
     /// A warning for a plan that has to build up very fast. `nil` for any other.
     public var warning: String? {
         guard isAmbitious else { return nil }
+        let first = format.distance(longKm(0), whole: true), last = format.distance(peakLong, whole: true)
         let step = format.distance((longStep * 2).rounded() / 2)
-        var text = "To get you ready in time, your long run grows from \(format.distance(longKm(0), whole: true)) to \(format.distance(peakLong, whole: true)), about \(step) at a time. That is faster than I would like, and it raises your risk of injury"
-        text += settings.injury == .none ? "." : ", more so with your \(settings.injury.history) history."
-        if peakLong < settings.distance.km * 0.6 { text += " Even so, it stays short for this race, so plan on walk breaks." }
+        let risk = "raises your risk of injury" + (settings.injury == .none ? "." : ", more so with your \(settings.injury.history) history.")
+        let text = fallsShort
+            ? "There are too few weeks to get you ready for this distance. Your longest run before the race is \(last), so plan on walk breaks. Racing on so little \(risk)"
+            : "To get you ready in time, your long run grows from \(first) to \(last), about \(step) at a time. That is faster than I would like, and it \(risk)"
         return text + " If something hurts, tell me and rest. A later race would be the safer choice."
     }
 

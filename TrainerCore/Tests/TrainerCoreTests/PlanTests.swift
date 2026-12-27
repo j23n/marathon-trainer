@@ -146,8 +146,14 @@ struct PlanTests {
         #expect(shortHalf { $0.weeklyKm = 15; $0.injury = .knee }.warning?.contains("knee history") == true)
         #expect(shortHalf { $0.weeklyKm = 30 }.warning == nil)
         #expect(TrainingPlan(settings { $0.distance = .half; $0.weeklyKm = 15 }).warning == nil)
-        // A few weeks can't get there, and the note says so.
-        #expect(shortHalf { $0.weeklyKm = 10; $0.raceDay = $0.firstMonday + 27 }.warning?.contains("walk breaks") == true)
+    }
+
+    @Test func aPlanOfAFewWeeksSaysThatItFallsShort() {
+        for distance in RaceDistance.allCases {
+            let plan = shortHalf { $0.distance = distance; $0.weeklyKm = 10; $0.raceDay = $0.firstMonday + 27 }
+            #expect(plan.warning?.contains("too few weeks") == true)
+            #expect(plan.warning?.contains("grows from") == false)
+        }
     }
 
     @Test func anEasierWeekShortensItsLongRun() {
