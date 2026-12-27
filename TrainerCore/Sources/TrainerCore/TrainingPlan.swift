@@ -17,6 +17,8 @@ public struct TrainingPlan: Sendable {
     public let settings: PlanSettings
     /// Weeks the person asked to be lighter.
     public let easierWeeks: Set<Int>
+    /// Where the plan went on from what was really run, by the first week that changed.
+    public let rebuilds: [Int: Rebuild]
     public let format: Formatter
 
     /// Weeks from the first possible Monday to the race, before the plan's own limit.
@@ -26,16 +28,28 @@ public struct TrainingPlan: Sendable {
     /// Weeks before the taper.
     let buildUp: Int
     public let phaseLengths: [(phase: Phase, weeks: Int)]
-    private let top: Double
-    /// The first week's long run, in km.
-    private let firstLong: Double
-    /// How much the long run grows each time, in km. It has steps of its own to a distance that prepares for the race,
-    /// because a share of the weekly distance stays far too short when someone starts low or has few weeks.
-    private(set) var longStep = 0.0
+    /// One for the start, then one for each rebuild. Each holds until the next.
+    private var ramps: [Ramp] = []
 
-    public init(_ settings: PlanSettings, easierWeeks: Set<Int> = []) {
+    /// How distances grow from a week to the last one before the taper.
+    private struct Ramp {
+        /// The first week it's for.
+        let first: Int
+        /// The week whose distances it grows from: its own first week at the start, and the week before after a rebuild.
+        let from: Int
+        let weeklyKm: Double
+        let longKm: Double
+        /// The weekly distance it grows to.
+        let top: Double
+        /// How much the long run grows each time, in km. It has steps of its own to a distance that prepares for the race,
+        /// because a share of the weekly distance stays far too short when someone starts low or has few weeks.
+        let longStep: Double
+    }
+
+    public init(_ settings: PlanSettings, easierWeeks: Set<Int> = [], rebuilds: [Int: Rebuild] = [:]) {
         self.settings = settings
         self.easierWeeks = easierWeeks
+        self.rebuilds = rebuilds
         format = Formatter(settings.unit)
         let full = settings.distance == .full
         available = (settings.raceDay.monday - settings.firstMonday) / 7 + 1
@@ -46,24 +60,36 @@ public struct TrainingPlan: Sendable {
         let base = max(1, Int((Double(buildUp) * 0.35).rounded()))
         let build = Int((Double(buildUp - base) * 0.62).rounded())
         phaseLengths = [(.base, base), (.build, build), (.peak, buildUp - base - build), (.taper, taper)].filter { $0.1 > 0 }
-        top = max(settings.plan.ceiling(settings.distance), settings.weeklyKm)
 
         let share = switch settings.plan.runsPerWeek {
         case 3: full ? 0.56 : 0.5
         case 4: full ? 0.46 : 0.4
         default: full ? 0.38 : 0.34
         }
-        let most = full ? 32.0 : 20.0
-        firstLong = min(most, settings.weeklyKm * share)
-        let longest = min(most, max(top * share, full ? 0 : 16))
-        // More than 4 km at a time is a leap that no note makes sensible. Only plans of a few weeks need it.
-        longStep = min(4, (longest - firstLong) / Double(max(1, climbs(before: buildUp - 1))))
+        ramps = [ramp(first: 0, from: 0, weeklyKm: settings.weeklyKm, longKm: settings.weeklyKm * share, share: share)]
+        for (week, rebuild) in rebuilds.sorted(by: { $0.key < $1.key }) where week > 0 && week < buildUp {
+            ramps.append(ramp(first: week, from: week - 1, weeklyKm: rebuild.weeklyKm, longKm: rebuild.longKm, share: share))
+        }
     }
+
+    private func ramp(first: Int, from: Int, weeklyKm: Double, longKm: Double, share: Double) -> Ramp {
+        let full = settings.distance == .full, most = full ? 32.0 : 20.0
+        let top = max(settings.plan.ceiling(settings.distance), settings.weeklyKm, weeklyKm)
+        let start = min(most, longKm), longest = min(most, max(top * share, full ? 0 : 16, start))
+        // More than 4 km at a time is a leap that no note makes sensible. Only plans of a few weeks need it.
+        let step = min(4, (longest - start) / Double(max(1, climbs(from: from, to: buildUp - 1))))
+        return Ramp(first: first, from: from, weeklyKm: weeklyKm, longKm: start, top: top, longStep: step)
+    }
+
+    private func ramp(_ week: Int) -> Ramp { ramps.last { $0.first <= week } ?? ramps[0] }
 
     public var isTooSoon: Bool { available < 4 }
     public var isShort: Bool { available < (settings.distance == .full ? 14 : 8) }
+    /// How much the long run grows each time in the weeks still ahead, in km.
+    var longStep: Double { ramp(weekCount).longStep }
     /// Whether the long run has to grow faster than is comfortable to be ready for the race.
-    public var isAmbitious: Bool { longStep > (settings.injury == .none ? 2 : 1.5) }
+    public var isAmbitious: Bool { isAmbitious(weekCount) }
+    func isAmbitious(_ week: Int) -> Bool { ramp(week).longStep > (settings.injury == .none ? 2 : 1.5) }
     public var raceDay: Day { settings.raceDay }
 
     // MARK: Weeks
@@ -97,23 +123,28 @@ public struct TrainingPlan: Sendable {
     }
 
     /// The running distance a week aims for, in km. Race week has its own runs.
-    func volume(_ week: Int) -> Double {
-        func steady(_ week: Int) -> Double {
-            let climb = buildUp > 1 ? Double(week) / Double(buildUp - 1) : 1
-            let growth = settings.injury == .none ? 1.08 : 1.06
-            return min(settings.weeklyKm + (top - settings.weeklyKm) * climb, settings.weeklyKm * pow(growth, Double(week)))
-        }
-        return steady(min(week, buildUp - 1)) * lightness(week)
-    }
+    func volume(_ week: Int) -> Double { fullVolume(week) * lightness(week) }
 
     /// The long run's distance in km, a whole number.
-    func longKm(_ week: Int) -> Double {
-        max(3, ((firstLong + longStep * Double(climbs(before: min(week, buildUp - 1)))) * lightness(week)).rounded())
+    func longKm(_ week: Int) -> Double { max(3, (fullLongKm(week) * lightness(week)).rounded()) }
+
+    /// The weekly distance a week has grown to, before anything makes it lighter.
+    func fullVolume(_ week: Int) -> Double {
+        let ramp = ramp(week), week = min(week, buildUp - 1), weeks = Double(week - ramp.from)
+        let climb = weeks / Double(max(1, buildUp - 1 - ramp.from))
+        let growth = settings.injury == .none ? 1.08 : 1.06
+        return min(ramp.weeklyKm + (ramp.top - ramp.weeklyKm) * climb, ramp.weeklyKm * pow(growth, weeks))
     }
 
-    /// How many times the long run has grown by a week. Recovery weeks don't count, so the week after one goes
+    /// The long run a week has grown to, before anything makes it lighter.
+    func fullLongKm(_ week: Int) -> Double {
+        let ramp = ramp(week)
+        return ramp.longKm + ramp.longStep * Double(climbs(from: ramp.from, to: min(week, buildUp - 1)))
+    }
+
+    /// How many times the long run grows between two weeks. Recovery weeks don't count, so the week after one goes
     /// a single step past the longest run so far.
-    private func climbs(before week: Int) -> Int { (0 ..< week).filter { !isRecoveryWeek($0 + 1) }.count }
+    private func climbs(from: Int, to week: Int) -> Int { (from ..< max(from, week)).filter { !isRecoveryWeek($0 + 1) }.count }
 
     /// How much of the full distance a week keeps: less in recovery weeks, the taper and weeks the person asked to be lighter.
     private func lightness(_ week: Int) -> Double {
@@ -267,6 +298,18 @@ public struct TrainingPlan: Sendable {
     }
 }
 
+/// What someone really runs, for the plan to go on from.
+public struct Rebuild: Codable, Hashable, Sendable {
+    public var weeklyKm: Double
+    /// Their longest run lately, in km. The next long run is one step past it.
+    public var longKm: Double
+
+    public init(weeklyKm: Double, longKm: Double) {
+        self.weeklyKm = weeklyKm
+        self.longKm = longKm
+    }
+}
+
 // MARK: Explaining the plan
 
 extension TrainingPlan {
@@ -286,7 +329,7 @@ extension TrainingPlan {
     }
 
     /// The longest run before the race, unless weeks are made easier.
-    private var peakLong: Double { (firstLong + longStep * Double(climbs(before: buildUp - 1))).rounded() }
+    var peakLong: Double { fullLongKm(buildUp - 1).rounded() }
 
     /// Whether even the fastest build-up leaves the longest run far from the race's distance.
     private var fallsShort: Bool { peakLong < settings.distance.km * 0.55 }
@@ -294,7 +337,7 @@ extension TrainingPlan {
     /// A warning for a plan that has to build up very fast. `nil` for any other.
     public var warning: String? {
         guard isAmbitious else { return nil }
-        let first = format.distance(longKm(0), whole: true), last = format.distance(peakLong, whole: true)
+        let first = format.distance(max(3, ramp(weekCount).longKm.rounded()), whole: true), last = format.distance(peakLong, whole: true)
         let step = format.distance((longStep * 2).rounded() / 2)
         let risk = "raises your risk of injury" + (settings.injury == .none ? "." : ", more so with your \(settings.injury.history) history.")
         let text = fallsShort

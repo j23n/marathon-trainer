@@ -21,6 +21,16 @@ struct BackupTests {
         for secret in ["Alex", "knee", "pain", "averagePulse", "peakPulse", "5.25"] { #expect(!text.contains(secret), "\(secret)") }
     }
 
+    @Test func aRebuiltPlanComesBackRebuilt() {
+        var log = TrainingLog()
+        log.rebuilds[2] = Rebuild(weeklyKm: 18, longKm: 7)
+        let made = Backup(of: UUID(), settings, log: log, saved: .now)
+        let restored = Trainer(made.settings(name: "Alex", injury: .knee), log: made.log, today: start + 14)
+        let before = Trainer(settings, log: log, today: start + 14)
+        #expect((0 ..< before.plan.weekCount).allSatisfy { restored.plan.week($0) == before.plan.week($0) })
+        #expect(restored.plan.km(2) != TrainingPlan(settings).km(2))
+    }
+
     @Test func thePlanAndWhatWasDoneComeBack() throws {
         var trainer = Trainer(settings, log: TrainingLog(), today: start + 1)
         let run = try #require(trainer.sessions(on: start + 1).first)

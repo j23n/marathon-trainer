@@ -154,6 +154,144 @@ struct ReviewTests {
     }
 }
 
+struct RebuildTests {
+    /// Eight weeks to a half marathon from 15 km a week, after some weeks that were run at a share of the plan.
+    private func coach(weeks: Int = 2, share: Double, change: (inout PlanSettings) -> Void = { _ in }, log: (inout TrainingLog) -> Void = { _ in }) -> Trainer {
+        var coach = trainer(day: weeks * 7, { $0.distance = .half; $0.weeklyKm = 15; $0.raceDay = start + 55; change(&$0) }, log: log)
+        for week in 0 ..< weeks {
+            for session in coach.plan.week(week).joined() {
+                guard let km = session.km else { coach.log.completions[session.id] = Completion(session); continue }
+                guard share > 0 else { continue }
+                let workout = run(session.day - start, km: km * share, pace: 420)
+                coach.log.workouts[workout.id] = workout
+                coach.log.completions[session.id] = Completion(session, workoutID: workout.id)
+            }
+        }
+        return coach
+    }
+
+    private func accepted(_ coach: Trainer) -> Trainer? {
+        guard case let .rebuild(base, _) = coach.review(1).suggestion else { return nil }
+        var log = coach.log
+        log.rebuilds[2] = base
+        return Trainer(coach.settings, log: log, today: coach.today)
+    }
+
+    @Test func runningLessGoesOnFromThere() throws {
+        let before = coach(share: 0.6), after = try #require(accepted(before))
+        #expect(before.plan.longKm(2) == 12)
+        // The longest run was 60% of 9 km, and the next is one step of at most 4 km past it.
+        #expect(after.plan.longKm(2) == 9)
+        #expect(after.plan.volume(2) < before.plan.volume(2))
+        #expect(after.plan.peakLong >= 16)
+        // What's behind stays as it was.
+        for week in 0 ..< 2 { #expect(after.plan.week(week) == before.plan.week(week)) }
+        #expect(after.plan.sessions(on: after.plan.raceDay).first?.isRace == true)
+    }
+
+    @Test func runningMoreStartsHigher() throws {
+        let before = coach(share: 1.4), after = try #require(accepted(before))
+        #expect(after.plan.longKm(2) > before.plan.longKm(2))
+        #expect(after.plan.volume(2) > before.plan.volume(2))
+        #expect(after.plan.peakLong == before.plan.peakLong)
+    }
+
+    @Test func theOfferSaysWhatChanges() {
+        let text = coach(share: 0.6).review(1).suggestion?.text ?? ""
+        #expect(text.contains("a long run of 9 km instead of 12 km"))
+        #expect(text.contains("raises your risk of injury"))
+    }
+
+    @Test func runningAsPlannedChangesNothing() {
+        for share in [0.9, 1, 1.15] {
+            if case .rebuild = coach(share: share).review(1).suggestion { Issue.record("offered at \(share)") }
+        }
+    }
+
+    @Test func oneWeekIsNotEnough() {
+        if case .rebuild = coach(weeks: 1, share: 0.6).review(0).suggestion { Issue.record("offered after one week") }
+    }
+
+    /// The offer is stored and backed up, so it mustn't hold what Apple Health recorded to the meter.
+    @Test func anOfferHoldsWholeKilometers() throws {
+        for share in [0.63, 1.37] {
+            guard case let .rebuild(base, _) = coach(share: share).review(1).suggestion else { Issue.record("no offer at \(share)"); continue }
+            #expect(base.weeklyKm == base.weeklyKm.rounded() && base.longKm == base.longKm.rounded())
+        }
+    }
+
+    @Test func aLostWeekAfterAGoodOneOnlyMakesTheNextEasier() {
+        var ill = coach(weeks: 1, share: 1)
+        ill = Trainer(ill.settings, log: ill.log, today: start + 14)
+        guard case .easierNextWeek = ill.review(1).suggestion else { Issue.record("\(String(describing: ill.review(1).suggestion))"); return }
+    }
+
+    @Test func moreIsNoGoodSignWhenItHurts() {
+        #expect(accepted(coach(share: 1.4, log: { $0.feelings[start.number + 9] = .ache })) == nil)
+    }
+
+    @Test func missedLongRunsAloneCount() throws {
+        var before = coach(share: 1)
+        for week in 0 ..< 2 {
+            let long = try #require(before.plan.week(week).joined().first { $0.role == .long })
+            let id = try #require(before.log.completions[long.id]?.workoutID)
+            before.log.workouts[id] = nil
+            before.log.completions[long.id] = nil
+            // The distance was made up in short runs.
+            for day in [0, 5] {
+                let extra = run(week * 7 + day, km: 5)
+                before.log.workouts[extra.id] = extra
+            }
+        }
+        let after = try #require(accepted(before))
+        #expect(after.plan.longKm(2) < before.plan.longKm(2))
+        #expect(abs(after.plan.volume(2) - before.plan.volume(2)) < 0.01)
+    }
+
+    @Test func twoWeeksOffStepBackByHalfAtMost() throws {
+        let before = coach(share: 0), after = try #require(accepted(before))
+        // It goes on from whole km.
+        #expect(after.plan.volume(2) >= before.plan.volume(2) * 0.5 - 1)
+        #expect(after.plan.longKm(2) <= 9)
+    }
+
+    @Test func itIsNotOfferedAgainRightAway() throws {
+        var after = try #require(accepted(coach(share: 0.6)))
+        after = Trainer(after.settings, log: after.log, today: start + 21)
+        if case .rebuild = after.review(2).suggestion { Issue.record("offered a week after a rebuild") }
+    }
+
+    /// Whatever was run, a rebuilt plan grows in sensible steps and ends as before.
+    @Test func everyRebuildStaysInBounds() {
+        for distance in RaceDistance.allCases { for kind in PlanKind.allCases { for weekly in [10.0, 25, 60] { for week in 1 ..< 11 { for share in [0.3, 0.5, 1.5] {
+            let chosen = settings { $0.distance = distance; $0.plan = kind; $0.weeklyKm = weekly; $0.raceDay = start + 14 * 7 - 1 }
+            let old = TrainingPlan(chosen)
+            let base = Rebuild(weeklyKm: old.fullVolume(week - 1) * share, longKm: old.fullLongKm(week - 1) * share)
+            let plan = TrainingPlan(chosen, rebuilds: [week: base])
+            #expect(plan.longStep >= 0 && plan.longStep <= 4)
+            var longest = min(distance == .full ? 32 : 20, max(3, base.longKm))
+            for next in week ..< plan.weekCount - 1 {
+                #expect(plan.longKm(next) <= longest + plan.longStep + 1, "\(distance) \(kind) \(weekly) week \(week) \(share)")
+                longest = max(longest, plan.longKm(next))
+            }
+            #expect(longest <= (distance == .full ? 32 : 20))
+            #expect((0 ..< week).allSatisfy { plan.week($0) == old.week($0) })
+        } } } } }
+    }
+
+    @Test func filesFromBeforeStillOpen() throws {
+        var log = TrainingLog()
+        log.easierWeeks = [3]
+        log.rebuilds = [2: Rebuild(weeklyKm: 12, longKm: 7)]
+        let data = try JSONEncoder().encode(log)
+        #expect(try JSONDecoder().decode(TrainingLog.self, from: data) == log)
+        var old = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["rebuilds"] = nil
+        let read = try JSONDecoder().decode(TrainingLog.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(read.rebuilds.isEmpty && read.easierWeeks == [3])
+    }
+}
+
 struct ReminderTests {
     @Test func aDayAhead() {
         let all = trainer(day: 1).reminders(days: 14, minutes: 6 * 60)

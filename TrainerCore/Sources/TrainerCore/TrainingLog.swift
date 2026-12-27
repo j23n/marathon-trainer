@@ -74,6 +74,8 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var watchRuns: [UUID: String] = [:]
     /// Sessions brought forward, by their id.
     public var moves: [String: Move] = [:]
+    /// Where the plan went on from what was really run, by the first week that changed.
+    public var rebuilds: [Int: Rebuild] = [:]
     public init() {}
 
     public init(from decoder: any Decoder) throws {
@@ -89,9 +91,18 @@ public struct TrainingLog: Codable, Hashable, Sendable {
         watchRuns = try box.decode([UUID: String].self, forKey: .watchRuns)
         // Files from before sessions could be brought forward don't have it.
         moves = try box.decodeIfPresent([String: Move].self, forKey: .moves) ?? [:]
+        // Nor do files from before the plan could be rebuilt.
+        rebuilds = try box.decodeIfPresent([Int: Rebuild].self, forKey: .rebuilds) ?? [:]
     }
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }
+
+    /// The longest run between two days, in km. A run ticked off by hand counts as planned.
+    func longestKm(from: Day, through: Day) -> Double {
+        let recorded = workouts.values.filter { $0.activity == .run && $0.day >= from && $0.day <= through }.compactMap(\.km)
+        let byHand = completions.values.filter { $0.activity == .run && $0.workoutID.flatMap { workouts[$0] } == nil && $0.day >= from && $0.day <= through }.compactMap(\.km)
+        return (recorded + byHand).max() ?? 0
+    }
 
     /// What was run between two days, counting recorded runs once. A finished run whose recording isn't here counts as planned.
     public func km(from: Day, through: Day) -> Double {
