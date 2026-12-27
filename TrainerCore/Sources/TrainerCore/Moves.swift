@@ -113,7 +113,7 @@ extension Trainer {
         } else if after.isEmpty {
             text = "\(day) becomes a rest day. " + text
         }
-        return BringForward(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session),
+        return BringForward(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session) ?? next.caution(swapped, on: session.day),
                             today: next.sessions(on: today).map { $0.line(format) }, after: after.map { $0.line(format) })
     }
 
@@ -139,5 +139,12 @@ extension Trainer {
         }
         if let tomorrow { return "\(tomorrow.title) is tomorrow. Two key runs in a row are a lot, so I would leave a day between them." }
         return nil
+    }
+
+    /// Whether what changed places now has a key run next to another one.
+    private func caution(_ swapped: [Session], on day: Day) -> String? {
+        guard let key = swapped.first(where: { $0.role.isKey }),
+              let other = [day - 1, day + 1].flatMap({ sessions(on: $0) }).first(where: { $0.role.isKey }) else { return nil }
+        return "\(key.title) would then be right next to \(other.title). Two key runs in a row are a lot."
     }
 }
