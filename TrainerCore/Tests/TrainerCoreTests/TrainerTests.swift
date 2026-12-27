@@ -258,6 +258,16 @@ struct TargetPaceTests {
         #expect(coach(day: last * 7, runs: [run(last * 7 - 2, km: 7.1, pace: 250)]).targetMoves.isEmpty)
     }
 
+    /// The long run is on Sunday, so the days before it can't add up to a whole week.
+    @Test func theFirstWeekIsMeasuredByWhatWasDue() {
+        let plan = coach(day: 5).plan
+        let runs = (0 ..< 5).flatMap { day in plan.sessions(on: plan.start + day).compactMap { session in session.km.map { (day: day, km: $0) } } }
+        #expect(runs.count == 3)
+        let made = runs.map { RecordedWorkout(id: UUID(), activity: .run, day: plan.start + $0.day, seconds: $0.km * 400, km: $0.km) }
+        #expect(coach(day: 5, runs: made).load.text == "A good amount")
+        #expect(coach(day: 5, runs: [made[0]]).load.text == "Less than planned")
+    }
+
     @Test func aBeginnerGetsPacesAfterTwoWeeks() throws {
         let beginner: (inout PlanSettings) -> Void = { $0.setPace(PaceChoice(easy: 450, target: 410, isBeginner: true), from: nil) }
         let runs = [run(1, km: 4, pace: 480), run(3, km: 5, pace: 460), run(8, km: 4, pace: 470)]

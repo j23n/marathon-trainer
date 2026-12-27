@@ -21,7 +21,7 @@ struct SessionMaker {
     private var format: Formatter { plan.format }
     private var walks: Bool { settings.plan == .runWalk }
     private var easyPace: String { pace.map { format.pace($0.easy) } ?? "Easy effort" }
-    private var goalText: String { pace.map { "Goal pace, " + format.pace($0.goal) } ?? "The pace you hope to race at" }
+    private var goalText: String { pace.map { "Goal pace, " + format.pace($0.goal) } ?? "A little faster than easy" }
     private var soft: String {
         if walks { return "Run 4 min, walk 1 min, " + (pace == nil ? "easy effort" : "\(easyPace) while running") }
         return pace == nil ? "Chatty effort" : "\(easyPace), chatty effort"
@@ -143,9 +143,9 @@ struct SessionMaker {
 
     private func goalPace() -> Session {
         let km = max(5, (rest * share(.goalPace)).rounded()), fast = km - 3
-        return run(.goalPace, "Goal-pace run", .goal, km: km,
-                   target: format.distance(fast) + " at " + (pace.map { format.pace($0.goal) } ?? "the pace you hope to race at"),
-                   goal: "Get to know your race pace",
+        return run(.goalPace, pace == nil ? "Steady run" : "Goal-pace run", .goal, km: km,
+                   target: format.distance(fast) + (pace.map { " at " + format.pace($0.goal) } ?? " a little faster than easy"),
+                   goal: pace == nil ? "Find a rhythm you can hold" : "Get to know your race pace",
                    steps: [Step("Warm-up " + format.distance(2), easyPace), Step(format.distance(fast), goalText),
                            Step("Cool-down " + format.distance(1), easyPace)],
                    shape: [Stretch(2, 0.34), Stretch(max(2, fast), 0.62), Stretch(1, 0.34)], guide: .goal,

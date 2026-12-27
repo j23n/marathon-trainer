@@ -79,6 +79,7 @@ extension Trainer {
 
     /// "9 km, then Core"
     func detail(_ sessions: [Session]) -> String {
+        if sessions.count == 1, sessions[0].km == nil { return "Your own routine" }
         let others = sessions.dropFirst().map(\.title), km = sessions.first?.km.map { format.distance($0) }
         return [km, others.isEmpty ? nil : (km == nil ? "Then " : "then ") + TrainerCore.Formatter.list(others)].compactMap(\.self).joined(separator: ", ")
     }

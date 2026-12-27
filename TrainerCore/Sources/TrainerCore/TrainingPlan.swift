@@ -326,9 +326,11 @@ extension TrainingPlan {
 
     public var reasons: [Reason] {
         let strength = days(of: .strength, in: settings.latestMix).map { Day.names[$0] }
+        // Whole kilometers for every run can add up to a little more or less than now.
+        let first = format.distance(km(0), whole: true), now = format.distance(settings.weeklyKm, whole: true)
         let growth = Int(((fullVolume(1) / fullVolume(0) - 1) * 100).rounded())
         return [
-            Reason(badge: .easy, title: format.distance(settings.weeklyKm, whole: true), text: "a week to start, same as now"),
+            Reason(badge: .easy, title: first, text: "a week to start, " + (first == now ? "same as now" : "close to your \(now) now")),
             isAmbitious ? Reason(badge: nil, title: "+" + longStepText, text: "at a time on your long run")
                 : growth < 1 ? Reason(badge: nil, title: "Steady", text: "distance, with every fourth week easier")
                 : Reason(badge: nil, title: "+\(growth)%", text: "a week, with every fourth easier"),

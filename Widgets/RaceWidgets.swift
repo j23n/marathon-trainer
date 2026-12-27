@@ -101,7 +101,7 @@ private struct FinishWidgetView: View {
                         if !isSmall { Text(trainer.countdown).font(.footnote) }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(TrainerCore.Formatter.hours(now.middle)).font(.system(size: 40, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
+                        Text(TrainerCore.Formatter.hours(now.middle)).font(.system(size: isSmall ? 40 : 34, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
                         if !isSmall, now.high > now.low { Text(TrainerCore.Formatter.hours(now.low) + " to " + TrainerCore.Formatter.hours(now.high)).font(.subheadline) }
                     }
                     if isSmall { Text(gain >= 1 ? "\(gain) min faster" : trainer.countdown).font(.footnote) }
@@ -109,7 +109,7 @@ private struct FinishWidgetView: View {
                 .foregroundStyle(Theme.onSky)
                 .padding(.horizontal, isSmall ? 14 : 16).padding(.top, 12)
                 Spacer(minLength: 0)
-                FinishScene(estimate: now, start: isSmall ? nil : start, height: isSmall ? 64 : 92, mascotWidth: isSmall ? 34 : 50)
+                FinishScene(estimate: now, start: isSmall ? nil : start, height: isSmall ? 64 : 80, mascotWidth: isSmall ? 34 : 44)
             }
             .widget(.progress, background: LinearGradient(colors: [Color(hex: 0xD5F2E7), Color(hex: 0xF1FAF6)], startPoint: .top, endPoint: .bottom))
         } else if entry.trainer != nil {

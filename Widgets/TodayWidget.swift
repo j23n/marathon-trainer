@@ -74,7 +74,7 @@ private struct TodayWidgetView: View {
             }
             .widget(.today)
         } else if let first = sessions.first(where: { !trainer.isDone($0) }), first.shape.isEmpty {
-            corner(.ready) {
+            corner(.ready, width: 60) {
                 HStack {
                     Text("Today").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
                     Spacer()
@@ -103,11 +103,11 @@ private struct TodayWidgetView: View {
     }
 
     /// Words at the top, with the mascot in the lower right corner.
-    private func corner(_ mood: Mood, @ViewBuilder _ words: () -> some View) -> some View {
+    private func corner(_ mood: Mood, width: CGFloat = 74, @ViewBuilder _ words: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) { words() }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(14)
-            .background(alignment: .bottomTrailing) { MascotImage(mood: mood, width: 74).padding(.trailing, 8).offset(y: 6) }
+            .background(alignment: .bottomTrailing) { MascotImage(mood: mood, width: width).padding(.trailing, 8).offset(y: 6) }
             .foregroundStyle(Theme.ink)
     }
 }
@@ -270,13 +270,14 @@ private struct DayRows: View {
         }
         .font(.footnote)
         .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
 
     private func lines(_ sessions: [Session]) -> [Line] {
         guard let first = sessions.first else { return [.rest] }
         let others = sessions.dropFirst().map(\.title), line = first.line(trainer.format)
         if others.isEmpty { return [line] }
-        if isShort { return [Line(badge: line.badge, text: line.text + ", then " + TrainerCore.Formatter.list(others))] }
+        if isShort { return [Line(badge: line.badge, text: first.title + ", then " + TrainerCore.Formatter.list(others))] }
         return [line, Line(badge: sessions[1].badge, text: TrainerCore.Formatter.list(others))]
     }
 }

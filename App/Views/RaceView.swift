@@ -20,7 +20,7 @@ struct RaceView: View {
         let days = trainer.plan.raceDay - trainer.today, name = trainer.settings.distance.name
         if days < 0 { return "It is done. I hope it was a good one." }
         if days == 0 { return "Today is the day. Start slowly." }
-        return "\(name) in " + (days < 14 ? days == 1 ? "1 day" : "\(days) days" : "\(days / 7) weeks") + "." + (trainer.pace == nil ? "" : " I have your pacing ready.")
+        return "\(name) in " + (days < 14 ? days == 1 ? "1 day" : "\(days) days" : "\((days + 3) / 7) weeks") + "." + (trainer.pace == nil ? "" : " I have your pacing ready.")
     }
 
     private func page(_ trainer: Trainer, _ race: RacePlan?) -> some View {

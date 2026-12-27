@@ -92,7 +92,8 @@ public struct Trainer: Sendable {
         guard let first = sessions.first else { return "Rest day. Let your body catch up." }
         if first.isRace { return "You are ready. Start slowly." }
         if day < today { return "This one was left open. That is fine, the week still works." }
-        guard sessions.contains(where: { $0.role.isKey }) else { return "Keep it easy. That is the point." }
+        guard let key = sessions.first(where: \.role.isKey) else { return "Keep it easy. That is the point." }
+        if isDone(key) { return "The hard part is done. Well run." }
         if day == today, let sleep = body?.sleep {
             if sleep.verdict == .more { return "You slept well, so today suits hard work." }
             if sleep.verdict == .less { return "That was a short night. Tell me if you feel it and I will adjust." }
@@ -304,7 +305,12 @@ extension Trainer {
         let km = log.km(from: today - 6, through: today)
         // Before and early in the plan, the usual week is the measure.
         let aim = stage == .training && plan.week(of: today) > 0 ? plan.km(week - (today.weekday < 4 ? 1 : 0)) : settings.weeklyKm
-        let share = aim > 0 ? km / aim : 0
+        var share = aim > 0 ? km / aim : 0
+        if stage == .training, plan.week(of: today) == 0 {
+            // The first long run is still ahead, so running all that was due until yesterday is enough.
+            let due = (0 ..< today - plan.start).flatMap { sessions(on: plan.start + $0) }.reduce(0) { $0 + ($1.km ?? 0) }
+            if due > 0 { share = max(share, min(1, log.km(from: plan.start, through: today) / due)) }
+        }
         return (km, share, stage == .raceDay ? "Fresh for today" : share < 0.7 ? "Less than planned" : share > 1.25 ? "More than planned" : "A good amount")
     }
 }

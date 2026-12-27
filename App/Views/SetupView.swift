@@ -277,9 +277,15 @@ struct SetupView: View {
         if choice.isBeginner {
             FeelNote()
         } else {
-            FinishCard(title: "Your finish estimate today", estimate: EstimatePoint(start: choice.estimate(for: draft.distance)))
+            FinishCard(title: "Your finish estimate today", estimate: EstimatePoint(start: estimate(choice)))
             TargetNote(choice: choice, distance: draft.distance)
         }
+    }
+
+    /// The last page works with the target, so a realistic one has to say the same finish here.
+    private func estimate(_ choice: PaceChoice) -> Pace {
+        let isRealistic = choice.target == realistic(choice.easy)
+        return (isRealistic ? choice.pace(for: draft.distance) : nil) ?? choice.estimate(for: draft.distance)
     }
 
     private var isFilled: Bool { if case .found = health { true } else { false } }
