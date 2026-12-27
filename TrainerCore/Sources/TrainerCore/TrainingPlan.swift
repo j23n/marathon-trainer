@@ -27,6 +27,11 @@ public struct TrainingPlan: Sendable {
     let buildUp: Int
     public let phaseLengths: [(phase: Phase, weeks: Int)]
     private let top: Double
+    /// The first week's long run, in km.
+    private let firstLong: Double
+    /// How much the long run grows each time, in km. It has steps of its own to a distance that prepares for the race,
+    /// because a share of the weekly distance stays far too short when someone starts low or has few weeks.
+    private(set) var longStep = 0.0
 
     public init(_ settings: PlanSettings, easierWeeks: Set<Int> = []) {
         self.settings = settings
@@ -42,10 +47,23 @@ public struct TrainingPlan: Sendable {
         let build = Int((Double(buildUp - base) * 0.62).rounded())
         phaseLengths = [(.base, base), (.build, build), (.peak, buildUp - base - build), (.taper, taper)].filter { $0.1 > 0 }
         top = max(settings.plan.ceiling(settings.distance), settings.weeklyKm)
+
+        let share = switch settings.plan.runsPerWeek {
+        case 3: full ? 0.56 : 0.5
+        case 4: full ? 0.46 : 0.4
+        default: full ? 0.38 : 0.34
+        }
+        let most = full ? 32.0 : 20.0
+        firstLong = min(most, settings.weeklyKm * share)
+        let longest = min(most, max(top * share, full ? 0 : 16))
+        // More than 4 km at a time is a leap that no note makes sensible. Only plans of a few weeks need it.
+        longStep = min(4, (longest - firstLong) / Double(max(1, climbs(before: buildUp - 1))))
     }
 
     public var isTooSoon: Bool { available < 4 }
     public var isShort: Bool { available < (settings.distance == .full ? 14 : 8) }
+    /// Whether the long run has to grow faster than is comfortable to be ready for the race.
+    public var isAmbitious: Bool { longStep > (settings.injury == .none ? 2 : 1.5) }
     public var raceDay: Day { settings.raceDay }
 
     // MARK: Weeks
@@ -85,15 +103,29 @@ public struct TrainingPlan: Sendable {
             let growth = settings.injury == .none ? 1.08 : 1.06
             return min(settings.weeklyKm + (top - settings.weeklyKm) * climb, settings.weeklyKm * pow(growth, Double(week)))
         }
-        var km = if week < buildUp {
-            steady(week) * (isRecoveryWeek(week) ? 0.8 : 1)
+        return steady(min(week, buildUp - 1)) * lightness(week)
+    }
+
+    /// The long run's distance in km, a whole number.
+    func longKm(_ week: Int) -> Double {
+        max(3, ((firstLong + longStep * Double(climbs(before: min(week, buildUp - 1)))) * lightness(week)).rounded())
+    }
+
+    /// How many times the long run has grown by a week. Recovery weeks don't count, so the week after one goes
+    /// a single step past the longest run so far.
+    private func climbs(before week: Int) -> Int { (0 ..< week).filter { !isRecoveryWeek($0 + 1) }.count }
+
+    /// How much of the full distance a week keeps: less in recovery weeks, the taper and weeks the person asked to be lighter.
+    private func lightness(_ week: Int) -> Double {
+        var share = if week < buildUp {
+            isRecoveryWeek(week) ? 0.8 : 1
         } else if settings.distance == .full {
-            steady(buildUp - 1) * (week == buildUp ? 0.7 : 0.5)
+            week == buildUp ? 0.7 : 0.5
         } else {
-            steady(buildUp - 1) * 0.6
+            0.6
         }
-        if easierWeeks.contains(week) { km *= 0.7 } else if easierWeeks.contains(week - 1), week < buildUp { km *= 0.88 }
-        return km
+        if easierWeeks.contains(week) { share *= 0.7 } else if easierWeeks.contains(week - 1), week < buildUp { share *= 0.88 }
+        return share
     }
 
     public func km(_ week: Int) -> Double {
@@ -239,13 +271,28 @@ extension TrainingPlan {
         let mix = settings.latestMix
         return [
             ("Starts at \(format.distance(settings.weeklyKm, whole: true)) a week", "That is about what you run now, so week one will feel familiar."),
-            settings.injury == .none
+            isAmbitious
+                ? ("Builds your long run to \(format.distance(peakLong, whole: true))", "That is what gets you ready for the distance." + (settings.injury == .none ? "" : " Because of your \(settings.injury.history) history, I have also added one exercise for it to each strength session."))
+                : settings.injury == .none
                 ? ("Grows by about 8% a week", "With an easier week every fourth, so your body keeps up.")
                 : ("Grows more slowly, about 6% a week", "Because of your \(settings.injury.history) history. I have also added one exercise for it to each strength session."),
             mix.strength > 0
                 ? ("Strength on " + Formatter.list(days(of: .strength, in: mix).map { Day.names[$0] }), "Never the day before a key run, so you start those fresh.")
                 : ("No strength for now", "You can add it at any time. I would suggest at least one session a week."),
         ]
+    }
+
+    /// The longest run before the race, unless weeks are made easier.
+    private var peakLong: Double { (firstLong + longStep * Double(climbs(before: buildUp - 1))).rounded() }
+
+    /// A warning for a plan that has to build up very fast. `nil` for any other.
+    public var warning: String? {
+        guard isAmbitious else { return nil }
+        let step = format.distance((longStep * 2).rounded() / 2)
+        var text = "To get you ready in time, your long run grows from \(format.distance(longKm(0), whole: true)) to \(format.distance(peakLong, whole: true)), about \(step) at a time. That is faster than I would like, and it raises your risk of injury"
+        text += settings.injury == .none ? "." : ", more so with your \(settings.injury.history) history."
+        if peakLong < settings.distance.km * 0.6 { text += " Even so, it stays short for this race, so plan on walk breaks." }
+        return text + " If something hurts, tell me and rest. A later race would be the safer choice."
     }
 
     public var phaseRows: [(weeks: String, text: String)] {
