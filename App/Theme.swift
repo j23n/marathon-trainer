@@ -114,6 +114,18 @@ struct SideButton: ButtonStyle {
     }
 }
 
+/// A button's text, with a spinner before it while the button's work goes on.
+struct BusyLabel: View {
+    let title: String
+    let isBusy: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            if isBusy { ProgressView() }
+            Text(title)
+        }
+    }
+}
+
 extension ButtonStyle where Self == MainButton { static var main: MainButton { .init() } }
 extension ButtonStyle where Self == SideButton { static var side: SideButton { .init() } }
 

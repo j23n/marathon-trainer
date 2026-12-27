@@ -55,9 +55,12 @@ struct SetupView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 4) {
                     if step == .health, canConnect {
-                        Button(health == .noPrompt ? "Try again" : "Connect Apple Health", action: connect)
-                            .buttonStyle(.main)
-                            .disabled(health == .asking)
+                        Button(action: connect) {
+                            BusyLabel(title: health == .noPrompt ? "Try again" : "Connect Apple Health", isBusy: health == .asking)
+                                .tint(.white)
+                        }
+                        .buttonStyle(.main)
+                        .disabled(health == .asking)
                         Button("Skip for now", action: next)
                             .font(.subheadline.weight(.semibold))
                             .frame(minHeight: 44)

@@ -16,6 +16,8 @@ final class AppModel {
     private(set) var foundBackup: Backup?
     /// Whether the person has answered what this app may read and save in Apple Health.
     private(set) var hasAnsweredHealth: Bool
+    /// Whether Apple Health lets this app save workouts. It can change in Settings at any time, so `refresh()` looks again.
+    private(set) var canSaveToHealth = true
     /// The day on screen in Today.
     var shownDay: Day
     var tab = Tab.today
@@ -252,6 +254,7 @@ final class AppModel {
     private static let healthKey = "askedHealth"
 
     private func rememberHealthAnswer() {
+        canSaveToHealth = health.canSave
         hasAnsweredHealth = true
         defaults.set(true, forKey: Self.healthKey)
         start()
@@ -301,6 +304,7 @@ final class AppModel {
         guard isConnected else { return }
         // Access can also be given in Settings, without the button in this app.
         if !hasAnsweredHealth, Health.isAvailable, await health.isAnswered() { rememberHealthAnswer() }
+        if hasAnsweredHealth { canSaveToHealth = health.canSave }
         if hasAnsweredHealth, let first = trainer?.firstDay {
             let from = min(first, today - 7)
             let found = await health.workouts(from: from, sessions: trainer?.log.watchRuns ?? [:])

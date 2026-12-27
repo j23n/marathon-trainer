@@ -50,6 +50,9 @@ nonisolated struct Health: Sendable {
         }
     }
 
+    /// Whether this app may save workouts. Unlike for reading, Apple does tell.
+    var canSave: Bool { store.authorizationStatus(for: .workoutType()) == .sharingAuthorized }
+
     // MARK: Workouts
 
     /// `nil` when Health can't be read, such as while the iPhone is locked.
@@ -109,7 +112,7 @@ nonisolated struct Health: Sendable {
     /// Saves a session that was just finished, unless something of its kind was recorded today. Returns the workout's id.
     func save(_ session: Session, end: Date) async -> UUID? {
         let types: [Activity: HKWorkoutActivityType] = [.strength: .functionalStrengthTraining, .core: .coreTraining, .yoga: .yoga]
-        guard let type = types[session.activity], store.authorizationStatus(for: .workoutType()) == .sharingAuthorized else { return nil }
+        guard let type = types[session.activity], canSave else { return nil }
         let recorded = await workouts(from: session.day) ?? []
         guard !recorded.contains(where: { $0.activity == session.activity && $0.day == session.day }) else { return nil }
         let configuration = HKWorkoutConfiguration()
