@@ -103,6 +103,64 @@ struct PlanTests {
         }
     }
 
+    private func longRuns(_ plan: TrainingPlan) -> [Double] {
+        (0 ..< plan.weekCount - 1).compactMap { plan.week($0).joined().first { $0.role == .long }?.km }
+    }
+
+    /// Eight weeks to a half marathon.
+    private func shortHalf(_ change: (inout PlanSettings) -> Void) -> TrainingPlan {
+        TrainingPlan(settings { $0.distance = .half; $0.raceDay = $0.firstMonday + 55; change(&$0) })
+    }
+
+    @Test func aShortHalfStillReachesALongRunThatPreparesForIt() {
+        #expect(longRuns(shortHalf { $0.weeklyKm = 15 }) == [6, 9, 12, 9, 15, 18, 11])
+        for kind in PlanKind.allCases {
+            for injury in Injury.allCases {
+                for weekly in stride(from: 10.0, through: 90, by: 5) {
+                    let plan = shortHalf { $0.plan = kind; $0.injury = injury; $0.weeklyKm = weekly }
+                    let runs = longRuns(plan)
+                    #expect(plan.weekCount == 8)
+                    #expect(16 ... 20 ~= (runs.max() ?? 0), "\(kind) \(injury) from \(weekly): \(runs)")
+                }
+            }
+        }
+    }
+
+    @Test func noLongRunLeapsPastTheLongestSoFar() {
+        for distance in RaceDistance.allCases { for kind in PlanKind.allCases { for weeks in 4 ... 20 { for weekly in [10.0, 15, 25, 40, 90] {
+            let plan = TrainingPlan(settings { $0.distance = distance; $0.plan = kind; $0.weeklyKm = weekly; $0.raceDay = $0.firstMonday + weeks * 7 - 1 })
+            var longest = longRuns(plan)[0]
+            for km in longRuns(plan) {
+                // Rounding both runs to whole km can add one.
+                #expect(km <= longest + plan.longStep + 1, "\(distance) \(kind) \(weeks) weeks from \(weekly): \(longRuns(plan))")
+                longest = max(longest, km)
+            }
+            #expect(plan.longStep <= 4)
+        } } } }
+    }
+
+    @Test func onlyAFastBuildUpWarns() {
+        let low = shortHalf { $0.weeklyKm = 15 }
+        #expect(low.warning?.contains("from 6 km to 18 km, about 3 km at a time") == true)
+        #expect(low.warning?.contains("history") == false)
+        #expect(shortHalf { $0.weeklyKm = 15; $0.injury = .knee }.warning?.contains("knee history") == true)
+        #expect(shortHalf { $0.weeklyKm = 30 }.warning == nil)
+        #expect(TrainingPlan(settings { $0.distance = .half; $0.weeklyKm = 15 }).warning == nil)
+    }
+
+    @Test func aPlanOfAFewWeeksSaysThatItFallsShort() {
+        for distance in RaceDistance.allCases {
+            let plan = shortHalf { $0.distance = distance; $0.weeklyKm = 10; $0.raceDay = $0.firstMonday + 27 }
+            #expect(plan.warning?.contains("too few weeks") == true)
+            #expect(plan.warning?.contains("grows from") == false)
+        }
+    }
+
+    @Test func anEasierWeekShortensItsLongRun() {
+        let chosen = settings { $0.distance = .half }
+        #expect(TrainingPlan(chosen, easierWeeks: [4]).longKm(4) < TrainingPlan(chosen).longKm(4))
+    }
+
     @Test func idsAreUnique() {
         let plan = TrainingPlan(settings { $0.setMix(Mix(strength: 3, core: 5, yoga: 7), from: nil) })
         let ids = (0 ..< plan.weekCount).flatMap { plan.week($0).joined().map(\.id) }
