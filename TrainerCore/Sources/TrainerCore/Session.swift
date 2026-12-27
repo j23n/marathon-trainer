@@ -110,7 +110,10 @@ public struct Stretch: Hashable, Sendable {
 
 public struct Session: Identifiable, Hashable, Sendable {
     public let id: String
-    public let day: Day
+    /// The day it's on, which is another than `plannedDay` once it has moved.
+    public internal(set) var day: Day
+    /// The day the plan has it on, which its id stands for.
+    public let plannedDay: Day
     public let role: Role
     public var activity: Activity
     public var title: String
