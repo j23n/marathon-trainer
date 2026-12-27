@@ -146,7 +146,7 @@ public struct PlanSettings: Codable, Hashable, Sendable {
     public var plan = PlanKind.allRound
     public var unit = LengthUnit.km
     public var weeklyKm = 25.0
-    /// 5 is Saturday and 6 is Sunday.
+    /// Monday is 0.
     public var longRunDay = 6
     /// The first Monday the plan could start, fixed when the plan is made.
     public var firstMonday: Day

@@ -187,7 +187,7 @@ public struct TrainingPlan: Sendable {
 
     /// What falls on each day, Monday first, before anything about a certain week.
     public func slots(_ mix: Mix) -> [[Role]] {
-        // Written for a long run on Sunday and shifted when it's on Saturday.
+        // Written for a long run on Sunday and shifted when it's on another day.
         func shift(_ day: Int) -> Int { (day + settings.longRunDay + 1) % 7 }
         let runs: [(Role, Int)], lifting: [Int]
         switch settings.plan.runsPerWeek {

@@ -86,7 +86,7 @@ struct PlanTests {
     /// Every plan, race weekday, long-run day and mix keeps the promises the app makes.
     @Test func promises() {
         for kind in PlanKind.allCases {
-            for longDay in [5, 6] {
+            for longDay in 0 ... 6 {
                 for strength in 0 ... 3 { for core in 0 ... 5 { for yoga in 0 ... 7 {
                     let mix = Mix(strength: strength, core: core, yoga: yoga)
                     let slots = TrainingPlan(settings { $0.plan = kind; $0.longRunDay = longDay }).slots(mix)
@@ -106,9 +106,9 @@ struct PlanTests {
 
     @Test(arguments: PlanKind.allCases, [0, 1, 2, 3, 4, 5, 6])
     func theDaysBeforeTheRaceAreLight(kind: PlanKind, weekday: Int) {
-        for distance in RaceDistance.allCases {
+        for distance in RaceDistance.allCases { for longDay in 0 ... 6 {
             let race = Day(year: 2027, month: 4, day: 19) + weekday
-            let plan = TrainingPlan(settings { $0.plan = kind; $0.raceDay = race; $0.distance = distance; $0.setMix(Mix(strength: 3, core: 2, yoga: 2), from: nil) })
+            let plan = TrainingPlan(settings { $0.plan = kind; $0.longRunDay = longDay; $0.raceDay = race; $0.distance = distance; $0.setMix(Mix(strength: 3, core: 2, yoga: 2), from: nil) })
             for left in 1 ... 6 {
                 for session in plan.sessions(on: race - left) {
                     #expect((session.km ?? 0) <= 8)
@@ -116,7 +116,7 @@ struct PlanTests {
                 }
             }
             #expect(plan.sessions(on: race).map(\.isRace) == [true])
-        }
+        } }
     }
 
     @Test func distanceGrowsGently() {

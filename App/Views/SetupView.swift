@@ -323,7 +323,7 @@ struct SetupView: View {
         Title("Build the rest of your week")
         Text("How often do you want to exercise besides running? I pick the days.").font(.subheadline).foregroundStyle(Theme.soft)
         MixEditor(plan: plan, mix: Binding { draft.latestMix } set: { draft.setMix($0, from: nil) })
-        Choice(title: "Long run on", options: [(5, "Saturday"), (6, "Sunday")], selection: $draft.longRunDay)
+        Choice(title: "Long run on", options: Array(Day.names.enumerated()).map { ($0.offset, $0.element) }, selection: $draft.longRunDay)
         TypicalWeek(plan: plan, mix: draft.latestMix)
     }
 
