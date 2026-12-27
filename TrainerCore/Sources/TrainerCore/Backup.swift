@@ -17,17 +17,15 @@ public struct Backup: Codable, Hashable, Sendable {
         self.settings = settings
         self.log = log
         self.settings.name = ""
-        self.settings.injury = .none
         self.log.feelings = [:]
-        // They come back from Apple Health, where the log's ids find them.
+        // They come back from Apple Health with their ratings, where the log's ids find them.
         self.log.workouts = [:]
     }
 
-    /// The settings to go on with, once the person has told what the backup leaves out.
-    public func settings(name: String, injury: Injury) -> PlanSettings {
+    /// The settings to go on with, once the person has told their name, which the backup leaves out.
+    public func settings(name: String) -> PlanSettings {
         var made = settings
         made.name = name
-        made.injury = injury
         return made
     }
 }

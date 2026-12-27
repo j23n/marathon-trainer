@@ -7,25 +7,24 @@ struct BackupTests {
     private var settings: PlanSettings {
         var made = PlanSettings(raceDay: Day(year: 2027, month: 4, day: 25), today: start)
         made.name = "Alex"
-        made.injury = .knee
         return made
     }
 
     @Test func nothingAboutTheBodyIsInIt() throws {
         var log = TrainingLog()
         log.feelings[start.number] = .pain
-        let run = RecordedWorkout(id: UUID(), activity: .run, day: start, seconds: 1801, km: 5.25, averagePulse: 143, peakPulse: 171)
+        let run = RecordedWorkout(id: UUID(), activity: .run, day: start, seconds: 1801, km: 5.25, averagePulse: 143, peakPulse: 171, effort: 9)
         log.workouts[run.id] = run
         let data = try JSONEncoder().encode(Backup(of: UUID(), settings, log: log, saved: .now))
         let text = String(decoding: data, as: UTF8.self)
-        for secret in ["Alex", "knee", "pain", "averagePulse", "peakPulse", "5.25"] { #expect(!text.contains(secret), "\(secret)") }
+        for secret in ["Alex", "pain", "effort", "averagePulse", "peakPulse", "5.25"] { #expect(!text.contains(secret), "\(secret)") }
     }
 
     @Test func aRebuiltPlanComesBackRebuilt() {
         var log = TrainingLog()
         log.rebuilds[2] = Rebuild(weeklyKm: 18, longKm: 7)
         let made = Backup(of: UUID(), settings, log: log, saved: .now)
-        let restored = Trainer(made.settings(name: "Alex", injury: .knee), log: made.log, today: start + 14)
+        let restored = Trainer(made.settings(name: "Alex"), log: made.log, today: start + 14)
         let before = Trainer(settings, log: log, today: start + 14)
         #expect((0 ..< before.plan.weekCount).allSatisfy { restored.plan.week($0) == before.plan.week($0) })
         #expect(restored.plan.km(2) != TrainingPlan(settings).km(2))
@@ -40,7 +39,7 @@ struct BackupTests {
         let made = Backup(of: UUID(), trainer.settings, log: trainer.log, saved: .now)
         let backup = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(made))
 
-        var back = Trainer(backup.settings(name: "Alex", injury: .knee), log: backup.log, today: start + 1)
+        var back = Trainer(backup.settings(name: "Alex"), log: backup.log, today: start + 1)
         #expect(back.settings == trainer.settings)
         #expect(back.log.completions == trainer.log.completions)
         // Until Apple Health is read again, the run counts as planned.
@@ -60,7 +59,6 @@ struct BackupTests {
                 trainer.log.completions[session.id] = Completion(session, workoutID: UUID())
                 trainer.log.watchRuns[UUID()] = session.id
                 trainer.log.sent.insert(session.id)
-                for exercise in 0 ..< 8 { for set in 0 ..< 4 { trainer.log.sets.insert("\(session.id)/\(exercise)/\(set)") } }
             }
         }
         let size = try JSONEncoder().encode(Backup(of: UUID(), made, log: trainer.log, saved: .now)).count

@@ -1,6 +1,6 @@
 import Foundation
 
-/// How to pace and fuel race day.
+/// How to pace race day.
 public struct RacePlan: Sendable {
     public struct Split: Identifiable, Sendable, Hashable {
         public let from: Double
@@ -18,15 +18,13 @@ public struct RacePlan: Sendable {
     public let time: Double
     public let pace: Double
     public let splits: [Split]
-    public let gelCount: Int
-    public let minutesBetweenGels: Int
-    /// Where each gel falls, from 0 at the start to 1 at the finish.
-    public let gels: [Double]
 
-    public init(plan: TrainingPlan, target: Int, on day: Day) {
+    /// `nil` while a beginner still runs by feel.
+    public init?(plan: TrainingPlan, on day: Day) {
+        guard let paces = plan.pace(on: day) else { return nil }
         let km = plan.settings.distance.km
-        time = plan.pace(on: day).finish[min(max(target, 0), 2)]
-        pace = time / km
+        pace = paces.goal
+        time = pace * km
 
         // A slow start and a quicker finish. The stretch before the finish takes up the difference.
         let cuts: [(Double, Double, Double?)] = plan.settings.distance == .full
@@ -42,10 +40,5 @@ public struct RacePlan: Sendable {
                               pace: pace * factor, paceText: plan.format.pace(pace * factor), clock: Formatter.clock(clock)))
         }
         splits = made
-
-        let gram = 25.0, carbs = Double(plan.settings.carbs)
-        minutesBetweenGels = Int((gram / carbs * 60).rounded())
-        gelCount = max(1, Int((carbs * (time / 3600 - 0.5) / gram).rounded()))
-        gels = (0 ..< gelCount).map { [time, minutesBetweenGels] in min(0.98, Double(30 + $0 * minutesBetweenGels) * 60 / time) }
     }
 }

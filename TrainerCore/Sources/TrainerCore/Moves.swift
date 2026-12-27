@@ -91,8 +91,8 @@ extension Trainer {
         /// A reason to think twice. The choice stays with the person.
         public let caution: String?
         /// What today and the session's own day would hold.
-        public let today: [String]
-        public let after: [String]
+        public let today: [Line]
+        public let after: [Line]
     }
 
     /// `nil` when a session can't come forward: it's not ahead, it's the race, or pain rules today out.
@@ -114,7 +114,7 @@ extension Trainer {
             text = "\(day) becomes a rest day. " + text
         }
         return BringForward(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session) ?? next.caution(swapped, on: session.day),
-                            today: next.sessions(on: today).map { $0.line(format) }, after: after.map { $0.line(format) })
+                            today: next.sessions(on: today).map { $0.line(format) }, after: after.isEmpty ? [.rest] : after.map { $0.line(format) })
     }
 
     /// The best reason against doing a session today, once it's there.

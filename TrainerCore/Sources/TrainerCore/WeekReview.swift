@@ -8,7 +8,7 @@ public struct WeekReview: Sendable {
             switch self {
             case .run: "Running"
             case .strength: "Strength and core"
-            case .yoga: "Yoga and mobility"
+            case .yoga: "Yoga"
             }
         }
         init(_ activity: Activity) {
@@ -25,44 +25,37 @@ public struct WeekReview: Sendable {
     public let done: [Group: Double]
     public let plannedKm: Double
     public let km: Double
-    public let suggestion: Suggestion?
-    public let summary: String
+    public let offer: Offer?
+    public let title: String
+    public let text: String
 }
 
-/// One change the trainer offers after a week.
+/// One change the trainer offers after a week. The target pace isn't one, because it changes by itself.
 public enum Suggestion: Sendable, Hashable {
-    case easierNextWeek(because: String)
-    case slowerPaces(Effort)
-    case fasterPaces(Effort)
-    /// A recorded run that was better than the effort the paces come from.
-    case newBest(Effort, run: String)
-    case strength(Int, from: Int)
+    case easierWeek
+    case strength(Int)
     /// Goes on from what was really run, instead of from what was planned.
-    case rebuild(Rebuild, because: String)
+    case rebuild(Rebuild)
+}
 
-    public var text: String {
-        switch self {
-        case let .easierNextWeek(reason): "make next week about 30% lighter. " + reason
-        case .slowerPaces: "slow all paces down by 2%. Two runs in a row felt harder than intended, and paces you can hold do more for you."
-        case .fasterPaces: "raise all paces by 2%. Your last three runs felt easier than intended."
-        case let .newBest(effort, run): "update your paces. \(run) points to a \(effort.reference.rawValue) of \(Formatter.clock(effort.seconds)), faster than what I have."
-        case let .rebuild(_, reason): "rebuild the weeks ahead from what you really run. " + reason
-        case let .strength(count, from) where count > from: "add one strength session a week. It supports your running more than extra distance would."
-        case let .strength(count, _): count == 1
-            ? "one strength session a week instead of two. One you do every week is worth more than two you skip."
-            : "\(count) strength sessions a week instead of \(count + 1). The ones you do are worth more than the ones you skip."
-        }
+/// A suggestion with everything needed to decide on it.
+public struct Offer: Sendable, Hashable {
+    public struct Change: Sendable, Hashable, Identifiable {
+        public let name: String
+        public let from: String
+        public let to: String
+        public var id: String { name }
     }
-    public var accept: String {
-        switch self {
-        case .easierNextWeek: "Make it easier"
-        case .slowerPaces: "Slow down"
-        case .fasterPaces: "Speed up"
-        case .newBest: "Update paces"
-        case .rebuild: "Rebuild it"
-        case let .strength(count, from): count > from ? "Add one" : count == 1 ? "Make it one" : "Make it \(count)"
-        }
-    }
+
+    public let suggestion: Suggestion
+    public let title: String
+    public var text: String?
+    /// What was run in the last two weeks, next to what was planned, in km.
+    public var ran: Double?
+    public var planned: Double?
+    public let changes: [Change]
+    public var caution: String?
+    public let accept: String
     public var decline: String { "Keep the plan" }
 }
 
@@ -93,15 +86,30 @@ extension Trainer {
 
     public func review(_ week: Int) -> WeekReview {
         var planned: [WeekReview.Group: Double] = [:], done: [WeekReview.Group: Double] = [:]
-        for session in self.planned(week) { planned[.init(session.activity), default: 0] += Double(session.minutes) }
+        for session in self.planned(week) where session.activity != .run { planned[.init(session.activity), default: 0] += 1 }
         let monday = plan.monday(of: week)
-        for completion in log.completions.values where completion.day >= monday && completion.day <= monday + 6 {
-            done[.init(completion.activity), default: 0] += Double(completion.minutes)
+        for completion in log.completions.values where completion.day >= monday && completion.day <= monday + 6 && completion.activity != .run {
+            done[.init(completion.activity), default: 0] += 1
         }
+        // Running counts in distance. The rest has no length, so it counts in sessions.
+        (planned[.run], done[.run]) = (plannedKm(week), doneKm(week))
         var shares: [WeekReview.Group: Double] = [:]
-        for (group, minutes) in planned where minutes > 0 { shares[group] = min(1, (done[group] ?? 0) / minutes) }
-        let suggestion = week == finishedWeek ? suggest(week, shares) : nil
-        return WeekReview(week: week, done: shares, plannedKm: plannedKm(week), km: doneKm(week), suggestion: suggestion, summary: summary(shares))
+        for (group, amount) in planned where amount > 0 { shares[group] = min(1, (done[group] ?? 0) / amount) }
+        let offer = week == finishedWeek ? offer(after: week, shares) : nil
+        let (title, text) = headline(week, shares, offer)
+        return WeekReview(week: week, done: shares, plannedKm: plannedKm(week), km: doneKm(week), offer: offer, title: title, text: text)
+    }
+
+    private func headline(_ week: Int, _ shares: [WeekReview.Group: Double], _ offer: Offer?) -> (String, String) {
+        let move = targetMove(after: week)
+        if let move, move.from == nil { return ("Your paces are ready", "I worked them out from your runs.") }
+        if case .rebuild = offer?.suggestion {
+            return ((offer?.ran ?? 0) < (offer?.planned ?? 0) ? "Less running than planned" : "More running than planned", "Let us fit the plan to you.")
+        }
+        if let move, let from = move.from, move.to.goal > from.goal { return ("A little slower for now", "Your last two runs felt harder than planned.") }
+        let points = estimates
+        let gain = points.count > 1 ? Int(((points[0].middle - points[points.count - 1].middle) / 60).rounded(.down)) : 0
+        return (gain >= 1 ? "\(gain) min faster than week \(points[0].week + 1)" : (shares[.run] ?? 0) >= 0.8 ? "Steady as planned" : "A quieter week", summary(shares))
     }
 
     private func summary(_ shares: [WeekReview.Group: Double]) -> String {
@@ -110,51 +118,61 @@ extension Trainer {
         if run >= 0.8, let strength, strength < 0.7 { return "Running is on track. Strength needs a rethink." }
         if run >= 0.8 { return "Running is on track." }
         if run >= 0.5 { return "You ran \(percent) of what we planned. That still moves you forward." }
-        return "A light week. It happens, and we carry on from here."
+        return "It happens, and we carry on from here."
     }
 
-    private func suggest(_ week: Int, _ shares: [WeekReview.Group: Double]) -> Suggestion? {
+    private func offer(after week: Int, _ shares: [WeekReview.Group: Double]) -> Offer? {
         let next = week + 1, monday = plan.monday(of: next)
         guard next < plan.weekCount - 1 else { return nil }
         let days = (0 ..< 7).map { log.feeling(on: plan.day(week: week, weekday: $0)) }
         let canEase = plan.phase(next) != .taper && !log.easierWeeks.contains(next)
         if canEase, days.filter({ $0 == .pain || $0 == .ache }).count >= 2 {
-            return .easierNextWeek(because: "You reported pain or an ache on more than one day.")
+            return easier(next, because: "You reported pain or an ache on more than one day.")
         }
         if canEase, days.filter({ $0 == .tired }).count >= 3 {
-            return .easierNextWeek(because: "You were tired on three days or more.")
+            return easier(next, because: "You were tired on three days or more.")
         }
         if let rebuild = rebuild(after: week, isBehind: true) { return rebuild }
         if canEase, let run = shares[.run], run < 0.5 {
-            return .easierNextWeek(because: "Stepping back in gently is safer than catching up.")
+            return easier(next, because: "Stepping back in gently is safer than catching up.")
         }
-
-        let effort = settings.effort(on: monday)
-        // Only runs since the paces last changed say something about them.
-        let since = settings.efforts.last?.from ?? plan.start
-        let gaps = log.completions.values
-            .filter { $0.activity == .run && $0.day >= since && $0.day < monday }
-            .sorted { $0.day < $1.day }.compactMap(\.gap)
-        if gaps.count >= 2, gaps.suffix(2).allSatisfy({ $0 >= 2 }) {
-            return .slowerPaces(Effort(effort.reference, seconds: (effort.seconds * 1.02).rounded()))
-        }
-        if let best = best(before: monday), best.time(over: 10) < effort.time(over: 10) * 0.99 {
-            return .newBest(best.effort, run: best.name)
-        }
-        if gaps.count >= 3, gaps.suffix(3).allSatisfy({ $0 <= -2 }) {
-            return .fasterPaces(Effort(effort.reference, seconds: (effort.seconds * 0.98).rounded()))
-        }
+        // One change at a time is enough.
+        guard targetMove(after: week) == nil else { return nil }
         if let rebuild = rebuild(after: week, isBehind: false) { return rebuild }
+
         let strength = settings.mix(on: monday).strength
-        if strength > 1, let share = shares[.strength], share < 0.7 { return .strength(strength - 1, from: strength) }
-        if strength == 0 { return .strength(1, from: 0) }
+        func change(to count: Int) -> [Offer.Change] { [.init(name: "Strength per week", from: "\(strength)", to: "\(count)")] }
+        if strength > 1, let share = shares[.strength], share < 0.7 {
+            let one = strength == 2
+            return Offer(suggestion: .strength(strength - 1), title: one ? "One strength session a week?" : "\(strength - 1) strength sessions a week?",
+                         text: one ? "One you do every week is worth more than two you skip." : "The ones you do are worth more than the ones you skip.",
+                         changes: change(to: strength - 1), accept: one ? "Make it one" : "Make it \(strength - 1)")
+        }
+        if strength == 0 {
+            return Offer(suggestion: .strength(1), title: "Add one strength session a week?", text: "It supports your running more than extra distance would.",
+                         changes: change(to: 1), accept: "Add one")
+        }
         return nil
+    }
+
+    private func easier(_ week: Int, because reason: String) -> Offer {
+        var changed = log
+        changed.easierWeeks.insert(week)
+        return Offer(suggestion: .easierWeek, title: "Make this week easier?", text: reason,
+                     changes: changes(in: week, to: Trainer(settings, log: changed, today: today).plan), accept: "Make it easier")
+    }
+
+    /// What another plan changes about a week's running.
+    private func changes(in week: Int, to other: TrainingPlan) -> [Offer.Change] {
+        func km(_ km: Double) -> String { format.distance(km, whole: true) }
+        return [("This week", plan.km(week), other.km(week)), ("Long run", plan.longKm(week), other.longKm(week))]
+            .map { Offer.Change(name: $0.0, from: km($0.1), to: km($0.2)) }.filter { $0.from != $0.to }
     }
 
     /// An offer to go on from what was really run, once two weeks in a row were far from the plan, or the long runs of
     /// the last four weeks were. One bad week can be chance, and an easier week is enough after it.
     /// - Parameter isBehind: whether to look for less than planned, or for more.
-    private func rebuild(after week: Int, isBehind: Bool) -> Suggestion? {
+    private func rebuild(after week: Int, isBehind: Bool) -> Offer? {
         let next = week + 1, since = plan.rebuilds.keys.max() ?? 0
         guard week - 1 >= since, plan.phase(next) != .taper else { return nil }
         let weeks = [week - 1, week], end = plan.monday(of: next) - 1
@@ -189,50 +207,21 @@ extension Trainer {
         // Close to the plan's highest distances there can be nothing left to change.
         guard ahead.contains(where: { abs(made.plan.km($0) - plan.km($0)) >= 2 || abs(made.plan.longKm($0) - plan.longKm($0)) >= 2 }) else { return nil }
 
-        func km(_ km: Double) -> String { format.distance(km, whole: true) }
-        var text = "In the last two weeks you ran \(km(ran)) of \(km(aim)), and your longest run in four weeks was \(km(longest)). "
-        text += "This week would have \(km(made.plan.km(next))) instead of \(km(plan.km(next)))"
-        if made.plan.longKm(next) != plan.longKm(next) { text += ", with a long run of \(km(made.plan.longKm(next))) instead of \(km(plan.longKm(next)))" }
-        text += "."
-        if made.plan.peakLong != plan.peakLong { text += " Your longest run before the race would be \(km(made.plan.peakLong)) instead of \(km(plan.peakLong))." }
-        if made.plan.isAmbitious { text += " The build-up would still be very ambitious, which raises your risk of injury." }
-        return .rebuild(base, because: text)
+        var changes = changes(in: next, to: made.plan)
+        if made.plan.peakLong != plan.peakLong {
+            changes.append(.init(name: "Longest run", from: format.distance(plan.peakLong, whole: true), to: format.distance(made.plan.peakLong, whole: true)))
+        }
+        return Offer(suggestion: .rebuild(base), title: "Rebuild the weeks ahead?", ran: ran, planned: aim, changes: changes,
+                     caution: made.plan.isAmbitious ? "Still a steep build-up, so tell me if something hurts." : nil, accept: "Rebuild it")
     }
 
-    private struct Best {
-        let effort: Effort
-        let name: String
-        func time(over km: Double) -> Double { effort.time(over: km) }
-    }
-
-    /// The recorded run that promises the fastest race.
-    private func best(before day: Day) -> Best? {
-        log.workouts.values
-            .filter { $0.day >= plan.start && $0.day < day }
-            .compactMap { run in
-                Self.effort(from: run).map { Best(effort: $0, name: "Your \(format.distance(run.km ?? 0)) on " + Day.fullNames[run.day.weekday]) }
-            }
-            .min { $0.time(over: 10) < $1.time(over: 10) }
-    }
-
-    /// Reads a run as a race result. Short runs say too little.
-    public static func effort(from run: RecordedWorkout) -> Effort? {
-        guard run.activity == .run, let km = run.km, km >= 4.9, let pace = run.pace, pace > 150 else { return nil }
-        let reference = Reference.allCases.last { $0.km <= km * 1.02 } ?? .fiveK
-        return Effort(reference, seconds: Pace.riegel(run.seconds, from: km, to: reference.km).rounded())
-    }
-
-    /// The finish estimate now, then after every finished week. It moves when a run was faster than the
-    /// effort it started from, and the range narrows with each week that was mostly run as planned.
+    /// The finish estimate at the start, then after every finished week. The range around it narrows in a straight
+    /// line, and on race day only the target is left.
     public var estimates: [EstimatePoint] {
-        var steady = 0
-        return (0 ... (finishedWeek ?? -1) + 1).map { week in
-            let day = week == 0 ? plan.start : plan.monday(of: week)
-            if week > 0, doneKm(week - 1) >= plannedKm(week - 1) * 0.8 { steady += 1 }
-            var effort = settings.effort(on: day)
-            if let best = best(before: day), best.time(over: 10) < effort.time(over: 10) { effort = best.effort }
-            let finish = Pace(effort, for: settings.distance).finish
-            let width = 1 - 0.5 * Double(steady) / Double(plan.weekCount)
+        let weeks = plan.weekCount, last = today >= plan.raceDay ? weeks : (finishedWeek ?? -1) + 1
+        return (0 ... last).compactMap { week in
+            guard let finish = plan.pace(on: min(plan.monday(of: week), plan.raceDay))?.finish else { return nil }
+            let width = 1 - Double(week) / Double(weeks)
             return EstimatePoint(week: week, low: finish[1] - (finish[1] - finish[0]) * width, middle: finish[1], high: finish[1] + (finish[2] - finish[1]) * width)
         }
     }
