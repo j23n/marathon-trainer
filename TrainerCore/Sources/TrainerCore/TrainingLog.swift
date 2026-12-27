@@ -9,12 +9,16 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
     public var km: Double?
     public var averagePulse: Double?
     public var peakPulse: Double?
+    /// Active energy, in kcal.
+    public var calories: Double?
+    /// Meters climbed.
+    public var elevation: Double?
     /// How hard it was, from 1 to 10, as rated on the Watch or in Apple's Fitness app.
     public var effort: Int?
     /// The planned session the watch started it from, when the watch knows.
     public var sessionID: String?
 
-    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
+    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, calories: Double? = nil, elevation: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
         self.id = id
         self.activity = activity
         self.day = day
@@ -22,12 +26,26 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
         self.km = km
         self.averagePulse = averagePulse
         self.peakPulse = peakPulse
+        self.calories = calories
+        self.elevation = elevation
         self.effort = effort
         self.sessionID = sessionID
     }
 
     /// Seconds per km.
     public var pace: Double? { km.flatMap { $0 > 0 ? seconds / $0 : nil } }
+
+    /// With the numbers it had before in place of those that are missing now.
+    func filled(from old: RecordedWorkout?) -> RecordedWorkout {
+        guard let old else { return self }
+        var made = self
+        made.km = km ?? old.km
+        made.averagePulse = averagePulse ?? old.averagePulse
+        made.peakPulse = peakPulse ?? old.peakPulse
+        made.calories = calories ?? old.calories
+        made.elevation = elevation ?? old.elevation
+        return made
+    }
 }
 
 /// A session that's done, with what was planned at the time, so later changes to the plan don't rewrite it.
@@ -43,6 +61,8 @@ public struct Completion: Codable, Hashable, Sendable {
     public var effort: Int?
     /// The workout in Apple Health that ticked it off.
     public var workoutID: UUID?
+    /// `nil` in files from before it was kept.
+    public var badge: Badge?
 
     public init(_ session: Session, workoutID: UUID? = nil) {
         day = session.day
@@ -52,6 +72,7 @@ public struct Completion: Codable, Hashable, Sendable {
         minutes = session.minutes
         aim = session.guide?.effort
         self.workoutID = workoutID
+        badge = session.badge
     }
 }
 
@@ -104,6 +125,17 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public func gap(of completion: Completion) -> Int? {
         guard completion.activity == .run, let aim = completion.aim else { return nil }
         return effort(of: completion).map { $0 - aim }
+    }
+
+    /// Puts what Apple Health has now in place of the workouts.
+    ///
+    /// People can choose to share only the last 30 days with an app. So workouts from before the first one found stay,
+    /// and so do the numbers a workout had before.
+    public mutating func replaceWorkouts(with found: [RecordedWorkout]) {
+        guard let first = found.map(\.day).min() else { return }
+        let old = workouts
+        workouts = old.filter { $0.value.day < first }
+        for workout in found { workouts[workout.id] = workout.filled(from: old[workout.id]) }
     }
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }

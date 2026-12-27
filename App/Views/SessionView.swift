@@ -16,7 +16,13 @@ struct SessionView: View {
                     SkyHeader(mood: session.isRace ? .medal : Mood(session.activity), small: session.activity.name + ", " + session.day.text(.full),
                               title: session.title, text: session.summary(trainer.format) ?? "")
                     VStack(alignment: .leading, spacing: 14) {
-                        if let run = trainer.recorded(session) { Text(run).font(.headline).foregroundStyle(Theme.green) }
+                        if let run = trainer.workout(for: session) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Your run").font(.headline)
+                                WorkoutFigures(figures: run.figures(trainer.format))
+                            }
+                            .card()
+                        }
                         if let goal = session.goal { Text("\(Text("Goal: ").fontWeight(.semibold))\(goal)") }
                         effort(session, trainer)
                         VStack(spacing: 14) {

@@ -10,7 +10,7 @@ struct ProgressPage: View {
         NavigationStack {
             if let trainer = model.trainer {
                 ScrollView {
-                    if trainer.hasHistory { history(trainer) } else { empty }
+                    if trainer.hasHistory { history(trainer) } else { empty(trainer) }
                 }
                 .background(Theme.page)
                 .foregroundStyle(Theme.ink)
@@ -18,11 +18,12 @@ struct ProgressPage: View {
         }
     }
 
-    private var empty: some View {
+    private func empty(_ trainer: Trainer) -> some View {
         VStack(spacing: 16) {
             SkyHeader(mood: .wave, small: "Your progress", title: "Your first week is still ahead", text: "I will have something to show you after your first session.")
             Text("Once you have trained, this shows how your finish estimate moves and whether running, strength and yoga stay in balance.")
                 .font(.subheadline).foregroundStyle(Theme.soft).card().padding(.horizontal, 20)
+            CompletedTile(count: trainer.log.completions.count).padding(.horizontal, 20)
         }
     }
 
@@ -53,6 +54,7 @@ struct ProgressPage: View {
                     FeelNote()
                 }
                 if week != nil { weeks(trainer) }
+                CompletedTile(count: trainer.log.completions.count)
             }
             .padding(.horizontal, 20)
         }

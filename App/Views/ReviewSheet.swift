@@ -111,6 +111,8 @@ struct ReviewSheet: View {
                 row("Time", done.minutes.map { "About " + TrainerCore.Formatter.duration($0) } ?? "", TrainerCore.Formatter.clock(workout.seconds))
                 if let pace = workout.pace { row("Average pace", (session?.badge == .easy ? trainer.plan.pace(on: done.day) : nil).map { format.pace($0.easy) } ?? "", format.pace(pace)) }
                 if let beats = workout.averagePulse { row("Average heart rate", "", "\(Int(beats.rounded()))") }
+                if let calories = TrainerCore.Formatter.calories(workout.calories) { row("Calories", "", calories) }
+                if let elevation = format.elevation(workout.elevation) { row("Elevation", "", elevation) }
             }
             .font(.subheadline)
         }

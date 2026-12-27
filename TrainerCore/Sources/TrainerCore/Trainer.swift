@@ -101,12 +101,6 @@ public struct Trainer: Sendable {
         return "This is a key session. Take your time."
     }
 
-    /// What was really run, when a recording ticked the session off.
-    public func recorded(_ session: Session) -> String? {
-        guard let id = log.completions[session.id]?.workoutID, let run = log.workouts[id], let km = run.km, let pace = run.pace else { return nil }
-        return "You ran \(format.distance(km)) in \(Int((run.seconds / 60).rounded())) min, \(format.pace(pace))"
-    }
-
     /// What a day without sessions is for.
     public func restText(on day: Day) -> String {
         if log.feeling(on: day) == .pain { return "No running or strength today. If the pain has not settled in two or three days, see a physio or doctor." }

@@ -250,7 +250,11 @@ private struct HeroCard: View {
                 }
                 Spacer(minLength: 0)
                 if done != nil {
-                    Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(session.activity.color).accessibilityLabel("Done")
+                    if session.activity == .run {
+                        Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(session.activity.color).accessibilityLabel("Done")
+                    } else {
+                        CheckButton(session: session, isDone: true, alignment: .trailing)
+                    }
                 }
             }
             if session.activity == .run { run(done) } else { other(done) }
@@ -260,17 +264,8 @@ private struct HeroCard: View {
     }
 
     @ViewBuilder private func run(_ done: Completion?) -> some View {
-        if let done {
-            let effort = effortText(done)
-            if trainer.recorded(session) != nil || effort != nil {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let run = trainer.recorded(session) { Text(run) }
-                    if let effort { Text(effort) }
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green)
-            }
-        }
-        RunShape(session: session)
+        let figures = trainer.figures(for: session)
+        if figures.isEmpty { RunShape(session: session) } else { WorkoutFigures(figures: figures) }
         if let done {
             Button("Session details", action: open).buttonStyle(.side)
             if trainer.log.effort(of: done) == nil { Button("How hard was it?", action: rate).buttonStyle(.side) }
@@ -284,14 +279,10 @@ private struct HeroCard: View {
         }
     }
 
-    private func effortText(_ done: Completion) -> String? {
-        guard let effort = trainer.log.effort(of: done) else { return nil }
-        return "Effort \(effort) of 10" + (trainer.log.gap(of: done).map { ", " + EffortCard.comparison($0) } ?? "")
-    }
-
     @ViewBuilder private func other(_ done: Completion?) -> some View {
         if done != nil {
-            Button("Mark as not done") { withAnimation { model.reopen(session) } }.buttonStyle(.side)
+            let figures = trainer.figures(for: session)
+            if !figures.isEmpty { WorkoutFigures(figures: figures) }
         } else {
             Text("Do your own routine. Record it on your Watch, or tick it off here.").font(.callout)
             if session.day <= trainer.today { Button("Done") { withAnimation { model.finish(session) } }.buttonStyle(.main) }
@@ -328,6 +319,30 @@ struct PutBackButton: View {
     }
 }
 
+/// The circle that ticks a session off, or opens it again.
+private struct CheckButton: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    let isDone: Bool
+    /// Where the circle sits in the room for a finger.
+    var alignment = Alignment.center
+    var finished: () -> Void = {}
+
+    var body: some View {
+        Button {
+            withAnimation { if isDone { model.reopen(session) } else { model.finish(session) } }
+            if !isDone { finished() }
+        } label: {
+            Image(systemName: isDone ? "checkmark.circle.fill" : "circle").font(.title)
+                .foregroundStyle(isDone ? session.activity.color : Color(hex: 0x74827C))
+                .frame(width: 44, height: 44, alignment: alignment)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isDone ? "Mark \(session.title) not done" : "Mark \(session.title) done")
+    }
+}
+
 /// A session after the day's first one. Only runs have a page of their own.
 private struct SessionRow: View {
     @Environment(AppModel.self) private var model
@@ -343,20 +358,13 @@ private struct SessionRow: View {
             HStack(spacing: 12) {
                 if isRun { Button(action: open) { label }.buttonStyle(.plain) } else { label }
                 if done || session.day <= trainer.today {
-                    Button {
-                        withAnimation { if done { model.reopen(session) } else { model.finish(session) } }
-                        if !done, isRun { rate() }
-                    } label: {
-                        Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title)
-                            .foregroundStyle(done ? session.activity.color : Color(hex: 0x74827C))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(done ? "Mark \(session.title) not done" : "Mark \(session.title) done")
+                    CheckButton(session: session, isDone: done) { if isRun { rate() } }
                 } else if !isRun, trainer.bringForward(session) != nil {
                     Button("Do today", action: doToday).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
                 }
             }
+            let figures = trainer.figures(for: session)
+            if !figures.isEmpty { WorkoutFigures(figures: figures) }
             if !isRun, let day = trainer.broughtForward(session) { PutBackButton(session: session, day: day, today: trainer.today) }
         }
         .card(padding: 12)

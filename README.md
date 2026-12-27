@@ -1,6 +1,6 @@
 # Marathon Trainer
 
-A personal trainer for a half marathon or marathon, for iPhone. It plans the runs up to race day, with days for strength, core and yoga. It adjusts to how you feel, how much you really run and how fast. It reads finished workouts and their effort from Apple Health, sends runs to Apple's Workout app on the Watch, reminds you each day, and has widgets for the Home and Lock Screen.
+A personal trainer for a half marathon or marathon, for iPhone. It plans the runs up to race day, with days for strength, core and yoga. It adjusts to how you feel, how much you really run and how fast. It reads finished workouts with their effort, calories and elevation from Apple Health, sends runs to Apple's Workout app on the Watch, reminds you each day, and has widgets for the Home and Lock Screen.
 
 The name, and Tempo the hare, are working titles.
 
@@ -59,10 +59,10 @@ Every change also goes to the person's iCloud, through Apple's key-value store. 
 
 Debug builds take launch arguments. They use a made-up plan and touch no Health, Watch or reminders.
 
-- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab. Add `-ran 60` to have run only 60% of each planned distance.
+- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab. Add `-ran 60` to have run only 60% of each planned distance, and `-done` to have finished that day's sessions too.
 - `-demo -1`: the day before a plan starts, to bring its first sessions forward.
 - `-demo 119 -finished`: the page after the race.
 - `-beginner`: with `-demo`, a plan by feel. `-settings` opens the settings.
 - `-setup`: the empty app. Add `-backup` for a plan waiting in iCloud, and `-step 2` to start at the third page.
 
-In the simulator only, `-sample-run` puts a finished run, sleep and resting pulse into Health, to see a run tick itself off.
+In the simulator only, `-sample-run` puts a finished run with calories and elevation, sleep and resting pulse into Health, to see a run tick itself off.
