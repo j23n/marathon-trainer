@@ -52,6 +52,11 @@ public struct Line: Hashable, Sendable {
     public var badge: Badge
     public var text: String
     public static let rest = Line(badge: .rest, text: "Rest")
+
+    public init(badge: Badge, text: String) {
+        self.badge = badge
+        self.text = text
+    }
 }
 
 public struct Step: Hashable, Sendable {
