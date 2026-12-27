@@ -60,7 +60,6 @@ struct SetupView: View {
                                 .tint(.white)
                         }
                         .buttonStyle(.main)
-                        .disabled(health == .asking)
                         Button("Skip for now", action: next)
                             .font(.subheadline.weight(.semibold))
                             .frame(minHeight: 44)
@@ -102,6 +101,8 @@ struct SetupView: View {
     }
 
     private func connect() {
+        // The button isn't disabled meanwhile, because that would dim its spinner.
+        guard health != .asking else { return }
         health = .asking
         Task {
             switch await model.connectHealth() {
