@@ -47,9 +47,15 @@ final class AppModel {
         hasAnsweredHealth = defaults.bool(forKey: Self.healthKey)
         shownDay = Day(clock())
         if let saved = storage.load() { open(saved) }
-        if let trainer, today < trainer.plan.start { shownDay = trainer.plan.start }
+        shownDay = firstShownDay
         checkBackup()
         self.cloud?.watch { [weak self] in self?.checkBackup() }
+    }
+
+    /// Today, or the plan's first day while nothing is planned before it.
+    private var firstShownDay: Day {
+        guard let trainer, today < trainer.plan.start, trainer.sessions(on: today).isEmpty else { return today }
+        return trainer.plan.start
     }
 
     private func open(_ saved: Storage.Contents) {
@@ -106,7 +112,7 @@ final class AppModel {
         storage.setAside("earlier-plan")
         planID = id
         set(settings, record)
-        shownDay = max(today, trainer?.plan.start ?? today)
+        shownDay = firstShownDay
         tab = .today
     }
 
@@ -124,6 +130,15 @@ final class AppModel {
     func setMix(_ mix: Mix) { change { settings, _ in settings.setMix(mix, from: self.today) } }
 
     func setFeeling(_ feeling: Feeling, on day: Day) { change { _, log in log.feelings[day.number] = feeling } }
+
+    /// Brings a later session forward to today, and shows today.
+    func doToday(_ session: Session) {
+        guard let offer = trainer?.bringForward(session) else { return }
+        change { _, log in log.move(session.id, offer.move) }
+        shownDay = today
+    }
+
+    func putBack(_ session: Session) { change { _, log in log.putBack(session.id) } }
 
     func toggleEasier(_ week: Int) {
         change { _, log in
@@ -285,8 +300,8 @@ final class AppModel {
         guard isConnected else { return }
         // Access can also be given in Settings, without the button in this app.
         if !hasAnsweredHealth, Health.isAvailable, await health.isAnswered() { rememberHealthAnswer() }
-        if hasAnsweredHealth, let plan = trainer?.plan {
-            let from = min(plan.start, today - 7)
+        if hasAnsweredHealth, let first = trainer?.firstDay {
+            let from = min(first, today - 7)
             let found = await health.workouts(from: from, sessions: trainer?.log.watchRuns ?? [:])
             // An empty answer can also mean that access was taken away, which is no reason to forget anything.
             if let found, !found.isEmpty, var next = trainer {

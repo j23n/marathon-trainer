@@ -7,12 +7,13 @@ struct TodayView: View {
     @State private var sheet: Sheet?
 
     enum Sheet: Identifiable {
-        case review(String), settings, checkIn(Feeling?)
+        case review(String), settings, checkIn(Feeling?), doToday(Session, Trainer.BringForward)
         var id: String {
             switch self {
             case let .review(id): "review" + id
             case .settings: "settings"
             case .checkIn: "check"
+            case let .doToday(session, _): "today" + session.id
             }
         }
     }
@@ -22,13 +23,14 @@ struct TodayView: View {
             if let trainer = model.trainer {
                 page(trainer)
                     .navigationDestination(for: String.self) { id in
-                        SessionView(id: id) { sheet = .review($0) }
+                        SessionView(id: id, review: { sheet = .review($0) }, doToday: doToday)
                     }
                     .sheet(item: $sheet) { sheet in
                         switch sheet {
                         case let .review(id): ReviewSheet(id: id)
                         case .settings: SettingsView()
                         case let .checkIn(feeling): CheckInSheet(feeling: feeling)
+                        case let .doToday(session, offer): DoTodaySheet(session: session, offer: offer)
                         }
                     }
             }
@@ -56,7 +58,8 @@ struct TodayView: View {
                         .note()
                     }
                     if let first = sessions.first {
-                        HeroCard(session: first, trainer: trainer, line: trainer.line(on: day), open: { path.append(first.id) }, rate: { sheet = .review(first.id) })
+                        HeroCard(session: first, trainer: trainer, line: trainer.line(on: day), open: { path.append(first.id) },
+                                 rate: { sheet = .review(first.id) }, doToday: { doToday(first) })
                         ForEach(sessions.dropFirst()) { session in
                             SessionRow(session: session, trainer: trainer, open: { path.append(session.id) }) { sheet = .review(session.id) }
                         }
@@ -83,7 +86,7 @@ struct TodayView: View {
         .foregroundStyle(Theme.ink)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                if day != trainer.today, trainer.stage != .waiting {
+                if day != trainer.today, trainer.stage != .waiting || !trainer.sessions(on: trainer.today).isEmpty {
                     Button("Today") { withAnimation { model.shownDay = trainer.today } }
                 }
             }
@@ -93,6 +96,10 @@ struct TodayView: View {
         }
         .refreshable { await model.refresh() }
         .sensoryFeedback(.success, trigger: trainer.log.completions.count) { $1 > $0 }
+    }
+
+    private func doToday(_ session: Session) {
+        if let offer = model.trainer?.bringForward(session) { sheet = .doToday(session, offer) }
     }
 
     private func greeting(_ trainer: Trainer, _ day: Day) -> String {
@@ -206,6 +213,7 @@ private struct HeroCard: View {
     let line: String
     let open: () -> Void
     let rate: () -> Void
+    let doToday: () -> Void
 
     var body: some View {
         let done = trainer.log.completions[session.id]
@@ -241,6 +249,9 @@ private struct HeroCard: View {
             Button(done == nil ? "See the session" : "Done, see it again", action: open).buttonStyle(.main)
             if let done, done.effort == nil {
                 Button("How hard was it?", action: rate).buttonStyle(.side)
+            }
+            if trainer.bringForward(session) != nil {
+                Button("Do this today", action: doToday).buttonStyle(.side)
             }
         }
         .card()
@@ -378,11 +389,11 @@ struct CheckInSheet: View {
                         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
                             GridRow {
                                 Text("Planned").foregroundStyle(Theme.soft)
-                                lines(proposal.planned).foregroundStyle(Theme.soft)
+                                SessionLines(texts: proposal.planned).foregroundStyle(Theme.soft)
                             }
                             GridRow {
                                 Text("Instead").fontWeight(.semibold)
-                                lines(proposal.instead).fontWeight(.semibold)
+                                SessionLines(texts: proposal.instead).fontWeight(.semibold)
                             }
                         }
                         .font(.subheadline)
@@ -410,8 +421,51 @@ struct CheckInSheet: View {
             .fittedSheet()
         }
     }
+}
 
-    private func lines(_ texts: [String]) -> some View {
+/// Shows what changes when a later session is done today. Nothing changes until it's accepted.
+struct DoTodaySheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let session: Session
+    let offer: Trainer.BringForward
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Do this today?").font(.title3.weight(.semibold))
+                Text(offer.text).font(.subheadline)
+            }
+            if let caution = offer.caution {
+                Label(caution, systemImage: "exclamationmark.triangle").font(.subheadline).note()
+            }
+            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    Text("Today").fontWeight(.semibold)
+                    SessionLines(texts: offer.today).fontWeight(.semibold)
+                }
+                GridRow {
+                    Text(session.day - offer.move.to > 6 ? session.day.text(.short) : session.day.text(.weekday)).foregroundStyle(Theme.soft)
+                    SessionLines(texts: offer.after.isEmpty ? ["Rest"] : offer.after).foregroundStyle(Theme.soft)
+                }
+            }
+            .font(.subheadline)
+            HStack {
+                Button("Do it today") { withAnimation { model.doToday(session) }; dismiss() }.buttonStyle(.main)
+                Button("Keep the plan") { dismiss() }.buttonStyle(.side)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(20)
+        .padding(.top, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fittedSheet()
+    }
+}
+
+private struct SessionLines: View {
+    let texts: [String]
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) { ForEach(texts, id: \.self) { Text($0) } }
     }
 }

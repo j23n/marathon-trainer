@@ -79,14 +79,17 @@ extension Trainer {
     }
 
     /// `true` once there's something to look back on.
-    public var hasHistory: Bool { finishedWeek != nil || !log.completions.isEmpty }
+    public var hasHistory: Bool { finishedWeek != nil || stage != .waiting && !log.completions.isEmpty }
 
-    public func plannedKm(_ week: Int) -> Double { plan.km(week) }
+    /// A week's sessions, wherever they came from.
+    private func planned(_ week: Int) -> [Session] { (0 ..< 7).flatMap { planned(on: plan.day(week: week, weekday: $0)) } }
+
+    public func plannedKm(_ week: Int) -> Double { planned(week).reduce(0) { $0 + ($1.km ?? 0) } }
     public func doneKm(_ week: Int) -> Double { log.km(from: plan.monday(of: week), through: plan.monday(of: week) + 6) }
 
     public func review(_ week: Int) -> WeekReview {
         var planned: [WeekReview.Group: Double] = [:], done: [WeekReview.Group: Double] = [:]
-        for session in plan.week(week).joined() { planned[.init(session.activity), default: 0] += Double(session.minutes) }
+        for session in self.planned(week) { planned[.init(session.activity), default: 0] += Double(session.minutes) }
         let monday = plan.monday(of: week)
         for completion in log.completions.values where completion.day >= monday && completion.day <= monday + 6 {
             done[.init(completion.activity), default: 0] += Double(completion.minutes)

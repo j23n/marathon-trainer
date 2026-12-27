@@ -68,12 +68,12 @@ struct SessionMaker {
     private func minutes(_ km: Double, at pace: Double) -> Int { max(5, Int((km * pace / 300).rounded()) * 5) }
 
     private func run(_ role: Role, _ title: String, km: Double, target: String, why: String, steps: [Step], shape: [Stretch], guide: Guide, watch: WatchWorkout) -> Session {
-        Session(id: "\(week)-\(day.weekday)-\(role.rawValue)", day: day, role: role, activity: .run, title: title, km: km,
+        Session(id: "\(week)-\(day.weekday)-\(role.rawValue)", day: day, plannedDay: day, role: role, activity: .run, title: title, km: km,
                 minutes: minutes(km, at: pace.easyAverage), target: target, why: why, steps: steps, shape: shape, guide: guide, watch: watch)
     }
 
     private func other(_ role: Role, _ title: String, minutes: Int, why: String, steps: [Step] = [], exercises: [Exercise] = [], guide: Guide) -> Session {
-        Session(id: "\(week)-\(day.weekday)-\(role.rawValue)", day: day, role: role, activity: role.activity, title: title,
+        Session(id: "\(week)-\(day.weekday)-\(role.rawValue)", day: day, plannedDay: day, role: role, activity: role.activity, title: title,
                 minutes: minutes, why: why, steps: steps, exercises: exercises, guide: guide)
     }
 

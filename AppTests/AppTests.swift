@@ -43,6 +43,24 @@ struct AppModelTests {
         #expect(model.trainer?.isDone(run) == false)
     }
 
+    @Test func aLaterRunIsDoneToday() throws {
+        let place = try Place()
+        // The day before the plan starts.
+        let model = place.model(on: start - 1)
+        model.begin(settings())
+        #expect(model.shownDay == start)
+        let run = try #require(model.trainer?.sessions(on: start + 1).first)
+        model.doToday(run)
+        #expect(model.shownDay == start - 1)
+        #expect(model.trainer?.sessions(on: start - 1).map(\.id) == [run.id])
+
+        let again = place.model(on: start - 1)
+        #expect(again.shownDay == start - 1)
+        let moved = try #require(again.trainer?.session(id: run.id))
+        again.putBack(moved)
+        #expect(again.trainer?.sessions(on: start + 1).first == run)
+    }
+
     @Test func aNewPlanKeepsTheOldFile() throws {
         let place = try Place()
         let model = place.model()

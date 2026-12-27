@@ -23,6 +23,7 @@ Once per Mac, install Xcode 26 or later and [XcodeGen](https://github.com/yonask
 ## Where things are
 
 - `TrainerCore`: the training logic, without any screens. The plan is computed from the settings and the log, never stored. Tests are in `TrainerCore/Tests`.
+- `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, and what that does to the rest of the week.
 - `App/AppModel.swift`: every change goes through here. It saves, then updates reminders and the Watch.
 - `App/Services`: Apple Health, the Watch, reminders, the file on disk and its backup in iCloud.
 - `App/Views`: the screens.
@@ -43,6 +44,7 @@ Every change also goes to the person's iCloud, through Apple's key-value store. 
 Debug builds take launch arguments. They use a made-up plan and touch no Health, Watch or reminders.
 
 - `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab.
+- `-demo -1`: the day before a plan starts, to bring its first sessions forward.
 - `-setup`: the empty app. Add `-backup` for a plan waiting in iCloud.
 
 In the simulator only, `-sample-run` puts a finished run, sleep and resting pulse into Health, to see a run tick itself off.
