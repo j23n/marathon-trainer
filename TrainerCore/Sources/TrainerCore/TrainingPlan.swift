@@ -188,20 +188,23 @@ public struct TrainingPlan: Sendable {
 
     public func adjusted(_ sessions: [Session], for feeling: Feeling) -> [Session] {
         guard let first = sessions.first else { return [] }
-        let make = SessionMaker(plan: self, week: week(of: first.day), day: first.day)
         switch feeling {
         case .good: return sessions
-        case .pain: return [make.gentle()]
+        case .pain: return [SessionMaker(plan: self, week: week(of: first.day), day: first.day).gentle()]
         case .ache, .tired, .short: break
         }
         return sessions.map { session in
             if session.isRace { return session }
             if let km = session.km {
-                return switch feeling {
+                // Made for its planned day, so that it keeps its id.
+                let make = SessionMaker(plan: self, week: week(of: session.plannedDay), day: session.plannedDay)
+                var eased = switch feeling {
                 case .ache: make.easyRun(session.role, km: max(3, (km * 0.6).rounded()), title: "Easy run, flat route")
                 case .short: make.easyRun(session.role, km: min(km, 4), title: "Short easy run")
                 default: make.easyRun(session.role, km: max(3, (km * 0.7).rounded()), title: session.role == .long ? "Shorter long run" : "Easy run")
                 }
+                eased.day = session.day
+                return eased
             }
             var changed = session
             switch feeling {

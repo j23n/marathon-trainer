@@ -72,7 +72,24 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var answers: [Int: Bool] = [:]
     /// Which session each run on the watch belongs to.
     public var watchRuns: [UUID: String] = [:]
+    /// Sessions brought forward, by their id.
+    public var moves: [String: Move] = [:]
     public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        feelings = try box.decode([Int: Feeling].self, forKey: .feelings)
+        easierWeeks = try box.decode(Set<Int>.self, forKey: .easierWeeks)
+        completions = try box.decode([String: Completion].self, forKey: .completions)
+        sets = try box.decode(Set<String>.self, forKey: .sets)
+        workouts = try box.decode([UUID: RecordedWorkout].self, forKey: .workouts)
+        ignored = try box.decode(Set<UUID>.self, forKey: .ignored)
+        sent = try box.decode(Set<String>.self, forKey: .sent)
+        answers = try box.decode([Int: Bool].self, forKey: .answers)
+        watchRuns = try box.decode([UUID: String].self, forKey: .watchRuns)
+        // Files from before sessions could be brought forward don't have it.
+        moves = try box.decodeIfPresent([String: Move].self, forKey: .moves) ?? [:]
+    }
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }
 

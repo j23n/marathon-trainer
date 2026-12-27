@@ -29,19 +29,15 @@ public struct Trainer: Sendable {
     // MARK: Days
 
     /// A day's sessions after the check-in. What's already done stays as it was.
-    public func sessions(on day: Day) -> [Session] { sessions(on: day, feeling: log.feeling(on: day)) }
-
-    public func sessions(on day: Day, feeling: Feeling) -> [Session] {
-        let planned = plan.sessions(on: day)
+    public func sessions(on day: Day) -> [Session] {
+        let planned = planned(on: day)
         let done = planned.filter { log.completions[$0.id] != nil }
-        let open = plan.adjusted(planned.filter { log.completions[$0.id] == nil }, for: feeling)
+        let open = plan.adjusted(planned.filter { log.completions[$0.id] == nil }, for: log.feeling(on: day))
         return done + open
     }
 
     public func session(id: String) -> Session? {
-        let parts = id.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return sessions(on: plan.day(week: parts[0], weekday: parts[1])).first { $0.id == id }
+        day(of: id).flatMap { sessions(on: $0).first { $0.id == id } }
     }
 
     public func isDone(_ session: Session) -> Bool { log.completions[session.id] != nil }
@@ -78,7 +74,7 @@ public struct Trainer: Sendable {
     }
 
     public func verdict(on day: Day, body: BodyReport? = nil) -> String {
-        if stage == .waiting, day < plan.start { return "Your plan starts on " + plan.start.text(.full) + "." }
+        if day < plan.start, sessions(on: day).isEmpty { return "Your plan starts on " + plan.start.text(.full) + "." }
         if isDone(day) { return day == plan.raceDay ? "You did it. Congratulations!" : day == today ? "That is today done. Nice work." : "All done. Nice work." }
         let sessions = sessions(on: day)
         switch log.feeling(on: day) {
@@ -130,8 +126,11 @@ public struct Trainer: Sendable {
 
     /// What would change today. Nothing does until the person accepts.
     public func proposal(for feeling: Feeling, on day: Day) -> Proposal? {
-        let open = plan.sessions(on: day).filter { !isDone($0) }
+        let open = planned(on: day).filter { !isDone($0) }
         guard !open.isEmpty else { return nil }
+        var changed = self
+        changed.log.feelings[day.number] = feeling
+        let instead = changed.sessions(on: day).filter { !isDone($0) }.map { $0.line(format) }
         let (title, why): (String, String)
         switch feeling {
         case .good: return nil
@@ -140,7 +139,7 @@ public struct Trainer: Sendable {
         case .pain: (title, why) = ("No running today", "Pain that changes how you move needs rest first. If it has not settled in two or three days, see a physio or doctor before running again.")
         case .short: (title, why) = ("The short version", "Keeping the habit matters more than the full distance. I will not move the rest to another day.")
         }
-        return Proposal(title: title, why: why, planned: open.map { $0.line(format) }, instead: plan.adjusted(open, for: feeling).map { $0.line(format) })
+        return Proposal(title: title, why: why, planned: open.map { $0.line(format) }, instead: instead.isEmpty ? ["Rest"] : instead)
     }
 
     /// Pain or an ache reported in the last two days, when today has no answer yet.
@@ -182,9 +181,14 @@ public struct Trainer: Sendable {
         for workout in workouts { log.workouts[workout.id] = workout }
         var used = Set(log.completions.values.flatMap { [$0.workoutID, $0.savedID].compactMap(\.self) }).union(log.ignored)
         for workout in workouts.sorted(by: { ($0.day, $0.id.uuidString) < ($1.day, $1.id.uuidString) }) where !used.contains(workout.id) {
-            guard workout.day >= plan.start, workout.day <= today else { continue }
+            guard workout.day >= firstDay || workout.sessionID != nil, workout.day <= today else { continue }
             let named = workout.sessionID.flatMap { session(id: $0) }.flatMap { isDone($0) || $0.activity != workout.activity ? nil : $0 }
-            guard let match = named ?? candidate(for: workout) else { continue }
+            guard var match = named ?? candidate(for: workout) else { continue }
+            if match.day != workout.day {
+                // Started from the Watch on another day than planned.
+                if log.moves[match.id]?.to != workout.day { log.moves[match.id] = Move(from: match.day, to: workout.day) }
+                match.day = workout.day
+            }
             log.completions[match.id] = Completion(match, workoutID: workout.id)
             used.insert(workout.id)
             ticked.append(match.id)
@@ -193,8 +197,10 @@ public struct Trainer: Sendable {
     }
 
     private func candidate(for workout: RecordedWorkout) -> Session? {
+        // A recording can arrive days later, when a session brought forward is back on its own day.
+        let then = workout.day == today ? self : Trainer(settings, log: log, today: workout.day)
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
-        let open = sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
+        let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
         guard workout.activity == .run else {
             return open.first { workout.seconds >= Double($0.minutes) * 60 * 0.5 }
         }

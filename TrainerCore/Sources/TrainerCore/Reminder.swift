@@ -18,7 +18,7 @@ extension Trainer {
         return (0 ..< days).flatMap { offset -> [Reminder] in
             let day = today + offset
             var made: [Reminder] = []
-            if day >= plan.start, day <= plan.raceDay {
+            if day >= plan.start || !sessions(on: day).isEmpty, day <= plan.raceDay {
                 let open = sessions(on: day).filter { !isDone($0) }
                 if choice.daily, !isDone(day) { made.append(morning(day, open)) }
                 if choice.evening, let first = open.first, !first.isRace {
