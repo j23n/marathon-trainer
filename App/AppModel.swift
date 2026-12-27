@@ -338,8 +338,8 @@ final class AppModel {
         let found = await health.workouts(from: from, sessions: before.log.watchRuns, efforts: before.log.workouts.compactMapValues(\.effort))
         // An empty answer can also mean that access was taken away, which is no reason to forget anything.
         if let found, !found.isEmpty, var next = trainer {
-            next.log.workouts = [:]
-            _ = next.take(found)
+            next.log.replaceWorkouts(with: found)
+            _ = next.take(Array(next.log.workouts.values))
             next.attach()
             if next.log != trainer?.log {
                 let old = trainer?.log

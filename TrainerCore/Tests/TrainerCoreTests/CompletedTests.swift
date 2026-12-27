@@ -25,7 +25,7 @@ struct CompletedTests {
         #expect(weeks.map(\.week) == [1, 0])
         #expect(weeks.map(\.km) == [7, 6.1])
         #expect(weeks[1].sessions.map(\.badge) == [.core, .hills])
-        #expect(weeks[1].sessions.map { $0.text(km) } == ["Ticked off by hand", "6.1 km · 40:00 · 429 kcal · 32 m"])
+        #expect(weeks[1].sessions.map { $0.text(km) } == ["Ticked off by hand", "6.1\u{A0}km · 40:00 · 429\u{A0}kcal · 32\u{A0}m"])
     }
 
     @Test func withoutARecordingARunCountsAsPlanned() throws {

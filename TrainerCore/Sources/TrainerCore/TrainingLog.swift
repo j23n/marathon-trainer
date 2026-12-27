@@ -34,6 +34,18 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
 
     /// Seconds per km.
     public var pace: Double? { km.flatMap { $0 > 0 ? seconds / $0 : nil } }
+
+    /// With the numbers it had before in place of those that are missing now.
+    func filled(from old: RecordedWorkout?) -> RecordedWorkout {
+        guard let old else { return self }
+        var made = self
+        made.km = km ?? old.km
+        made.averagePulse = averagePulse ?? old.averagePulse
+        made.peakPulse = peakPulse ?? old.peakPulse
+        made.calories = calories ?? old.calories
+        made.elevation = elevation ?? old.elevation
+        return made
+    }
 }
 
 /// A session that's done, with what was planned at the time, so later changes to the plan don't rewrite it.
@@ -113,6 +125,17 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public func gap(of completion: Completion) -> Int? {
         guard completion.activity == .run, let aim = completion.aim else { return nil }
         return effort(of: completion).map { $0 - aim }
+    }
+
+    /// Puts what Apple Health has now in place of the workouts.
+    ///
+    /// People can choose to share only the last 30 days with an app. So workouts from before the first one found stay,
+    /// and so do the numbers a workout had before.
+    public mutating func replaceWorkouts(with found: [RecordedWorkout]) {
+        guard let first = found.map(\.day).min() else { return }
+        let old = workouts
+        workouts = old.filter { $0.value.day < first }
+        for workout in found { workouts[workout.id] = workout.filled(from: old[workout.id]) }
     }
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }

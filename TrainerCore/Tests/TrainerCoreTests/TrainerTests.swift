@@ -96,6 +96,28 @@ struct HealthTests {
         #expect(coach.log.completions.values.compactMap(\.workoutID) == [workout.id])
     }
 
+    /// People can share only the last 30 days, and take back single kinds of data.
+    @Test func whatHealthHoldsBackStays() {
+        var early = run(1, km: 6), later = run(40, km: 9), gone = run(42, km: 5)
+        early.calories = 420
+        later.calories = 630
+        gone.calories = 350
+        var log = TrainingLog()
+        log.workouts = [early.id: early, later.id: later, gone.id: gone]
+        var seen = later
+        seen.calories = nil
+        seen.effort = 4
+        log.replaceWorkouts(with: [seen, run(44, km: 7)])
+        #expect(log.workouts.count == 3)
+        #expect(log.workouts[early.id] == early)
+        #expect(log.workouts[later.id]?.calories == 630)
+        #expect(log.workouts[later.id]?.effort == 4)
+        // Deleted in Health.
+        #expect(log.workouts[gone.id] == nil)
+        log.replaceWorkouts(with: [])
+        #expect(log.workouts.count == 3)
+    }
+
     @Test func strengthCountsFromFiveMinutes() {
         var coach = trainer(day: 2)
         let workout = { RecordedWorkout(id: UUID(), activity: .strength, day: start + 2, seconds: $0) }

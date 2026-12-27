@@ -17,7 +17,9 @@ public struct CompletedSession: Hashable, Sendable, Identifiable {
     /// "6.1 km · 34:10 · 429 kcal · 32 m", as far as the workout has them.
     public func text(_ format: Formatter) -> String {
         guard let workout else { return completion.workoutID == nil ? "Ticked off by hand" : "Recorded in Apple Health" }
-        return workout.figures(format).filter { [.distance, .time, .calories, .elevation].contains($0.kind) }.map(\.value).joined(separator: " · ")
+        return workout.figures(format).filter { [.distance, .time, .calories, .elevation].contains($0.kind) }
+            // A line breaks between two numbers, never between a number and its unit.
+            .map { $0.value.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: " · ")
     }
 }
 

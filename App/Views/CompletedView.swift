@@ -39,6 +39,7 @@ struct CompletedTile: View {
 /// Every finished session of the plan, newest first.
 struct CompletedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         if let trainer = model.trainer {
@@ -46,7 +47,9 @@ struct CompletedView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     Title("Completed workouts")
-                    HStack(spacing: 10) {
+                    // Side by side, large text has no room.
+                    let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                    layout {
                         total("\(sessions.count)", "workouts")
                         total(trainer.format.distance(weeks.reduce(0) { $0 + $1.km }, whole: true), "running")
                         total("\(sessions.filter { $0.completion.activity != .run }.count)", "other")
@@ -59,7 +62,6 @@ struct CompletedView: View {
             .background(Theme.page)
             .foregroundStyle(Theme.ink)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
         }
     }
 

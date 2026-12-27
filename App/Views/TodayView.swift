@@ -253,7 +253,7 @@ private struct HeroCard: View {
                     if session.activity == .run {
                         Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(session.activity.color).accessibilityLabel("Done")
                     } else {
-                        CheckButton(session: session, isDone: true)
+                        CheckButton(session: session, isDone: true, alignment: .trailing)
                     }
                 }
             }
@@ -324,6 +324,8 @@ private struct CheckButton: View {
     @Environment(AppModel.self) private var model
     let session: Session
     let isDone: Bool
+    /// Where the circle sits in the room for a finger.
+    var alignment = Alignment.center
     var finished: () -> Void = {}
 
     var body: some View {
@@ -333,7 +335,8 @@ private struct CheckButton: View {
         } label: {
             Image(systemName: isDone ? "checkmark.circle.fill" : "circle").font(.title)
                 .foregroundStyle(isDone ? session.activity.color : Color(hex: 0x74827C))
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 44, alignment: alignment)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isDone ? "Mark \(session.title) not done" : "Mark \(session.title) done")
