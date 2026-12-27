@@ -170,7 +170,7 @@ struct SetupView: View {
         if plan.isTooSoon { return "weeks is the least I can work with. Pick a date at least four weeks away." }
         if plan.isShort { return "weeks of training. That is short for this distance, so the plan aims for a comfortable finish, not a fast one." }
         if plan.available > plan.weekCount { return "weeks of training, starting \(plan.start.text(.full)). Until then, keep your current routine." }
-        return "weeks of training, starting \(plan.start.text(.full)). That is enough time to build up properly."
+        return "weeks of training, starting \(plan.start.text(.full))."
     }
 
     @ViewBuilder private var healthStep: some View {
@@ -266,6 +266,7 @@ struct SetupView: View {
                 }
             }
         }
+        AmbitionNote(plan: plan)
     }
 
     @ViewBuilder private var mix: some View {
@@ -304,6 +305,7 @@ struct SetupView: View {
         .foregroundStyle(.white)
         .padding(16)
         .background(Theme.deep, in: .rect(cornerRadius: 20))
+        AmbitionNote(plan: plan)
         Text("Why this plan suits you").font(.headline)
         ForEach(plan.reasons, id: \.title) { reason in
             VStack(alignment: .leading, spacing: 2) {
@@ -325,6 +327,21 @@ struct SetupView: View {
         .card()
         Text("This plan is general advice, not medical advice. If you have a health condition or have not exercised for a while, see a doctor before you start.")
             .font(.footnote).foregroundStyle(Theme.faint)
+    }
+}
+
+/// Warns when the plan has to build up very fast, and is empty when it doesn't.
+struct AmbitionNote: View {
+    let plan: TrainingPlan
+    var body: some View {
+        if let warning = plan.warning {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("This plan is very ambitious", systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Text(warning).font(.subheadline)
+            }
+            .note()
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 

@@ -22,6 +22,7 @@ struct PlanView: View {
                     Text("Race day " + plan.raceDay.text(.full) + " " + String(plan.raceDay.components.year ?? 0)).font(.footnote).foregroundStyle(Theme.faint)
                 }
                 Hill(plan: plan, now: trainer.stage == .training ? trainer.week : nil, week: Binding { week } set: { picked = $0 }).card(padding: 12)
+                if plan.phase(trainer.week) != .taper { AmbitionNote(plan: plan) }
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Week \(week + 1): \(plan.format.distance(plan.km(week), whole: true))").font(.title2.weight(.semibold)).contentTransition(.numericText())
