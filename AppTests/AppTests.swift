@@ -12,8 +12,8 @@ private struct Place {
 
     init() throws { defaults = try #require(UserDefaults(suiteName: "tests-\(UUID().uuidString)")) }
 
-    func model(on day: Day = start + 1) -> AppModel {
-        AppModel(storage: storage, defaults: defaults, isConnected: false, clock: { day.date(minutes: 480) })
+    func model(on day: Day = start + 1, cloud: MemoryCloud? = nil) -> AppModel {
+        AppModel(storage: storage, defaults: defaults, isConnected: false, cloud: cloud, clock: { day.date(minutes: 480) })
     }
 }
 
@@ -51,6 +51,99 @@ struct AppModelTests {
         let files = try FileManager.default.contentsOfDirectory(atPath: place.storage.folder.path)
         #expect(files.contains("trainer.json"))
         #expect(files.contains { $0.hasPrefix("earlier-plan-") })
+    }
+}
+
+/// A new `Place` is the app after it was deleted and installed again. The cloud stays.
+struct BackupTests {
+    private let cloud = MemoryCloud()
+
+    /// A plan with one finished run, made by an app that is gone now. Returns the run.
+    private func leavePlan(_ made: PlanSettings = settings()) throws -> Session {
+        let model = try Place().model(cloud: cloud)
+        model.begin(made)
+        let run = try #require(model.trainer?.sessions(on: start + 1).first)
+        model.finish(run)
+        return run
+    }
+
+    @Test func aPlanComesBackAfterTheAppWasDeleted() throws {
+        var made = settings()
+        made.name = "Alex"
+        made.injury = .knee
+        let run = try leavePlan(made)
+
+        let place = try Place()
+        let model = place.model(cloud: cloud)
+        #expect(model.trainer == nil)
+        let found = try #require(model.foundBackup)
+        #expect(found.settings.name.isEmpty)
+        #expect(found.settings.injury == .none)
+        model.restore(found, injury: .knee)
+        #expect(model.foundBackup == nil)
+        #expect(model.trainer?.settings == found.settings(name: "", injury: .knee))
+        #expect(model.trainer?.isDone(run) == true)
+
+        let again = place.model(cloud: cloud)
+        #expect(again.foundBackup == nil)
+        #expect(again.trainer?.isDone(run) == true)
+    }
+
+    @Test func aNewPlanTakesTheBackupsPlace() throws {
+        _ = try leavePlan()
+        let model = try Place().model(cloud: cloud)
+        #expect(model.foundBackup != nil)
+        model.begin(settings())
+        #expect(model.foundBackup == nil)
+        #expect(CloudBackup(store: cloud).load()?.log.completions.isEmpty == true)
+    }
+
+    /// The backup can arrive after a new plan was made.
+    @Test func aLateBackupIsKeptUntilThePersonAnswers() throws {
+        let place = try Place()
+        place.model().begin(settings())
+        let run = try leavePlan()
+
+        let model = place.model(cloud: cloud)
+        #expect(model.foundBackup != nil)
+        model.toggleEasier(2)
+        #expect(CloudBackup(store: cloud).load()?.log.completions[run.id] != nil)
+
+        model.declineBackup()
+        #expect(model.foundBackup == nil)
+        #expect(CloudBackup(store: cloud).load()?.log.easierWeeks == [2])
+        #expect(model.trainer?.isDone(run) == false)
+    }
+
+    @Test func aDeclinedPlanIsNotOfferedAgain() throws {
+        _ = try leavePlan()
+        let other = try #require(cloud.data(forKey: "backup"))
+        let place = try Place()
+        place.model().begin(settings())
+        place.model(cloud: cloud).declineBackup()
+        // The other iPhone saves its plan again.
+        cloud.set(other, forKey: "backup")
+        #expect(place.model(cloud: cloud).foundBackup == nil)
+    }
+
+    /// The first launch after the update that brought backups.
+    @Test func aPlanFromBeforeBackupsIsBackedUp() async throws {
+        let place = try Place()
+        try place.storage.save(.init(settings: settings(), log: TrainingLog()))
+        await place.model(cloud: cloud).refresh()
+        let backup = try #require(CloudBackup(store: cloud).load())
+        #expect(place.storage.load()?.plan == backup.plan)
+        #expect(place.model(cloud: cloud).foundBackup == nil)
+    }
+
+    @Test func anUnreadableBackupIsKept() throws {
+        let data = Data("not a plan".utf8)
+        cloud.set(data, forKey: "backup")
+        let model = try Place().model(cloud: cloud)
+        #expect(model.foundBackup == nil)
+        model.begin(settings())
+        #expect(cloud.data(forKey: "unreadable") == data)
+        #expect(CloudBackup(store: cloud).load() != nil)
     }
 }
 

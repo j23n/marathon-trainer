@@ -85,6 +85,7 @@ struct SettingsView: View {
                         Choice(title: "Units", options: [(.km, "Kilometers"), (.mi, "Miles")], selection: binding(\.unit, trainer))
                         Choice(title: "Strength kit", options: [(.home, "Home"), (.gym, "Gym")], selection: binding(\.kit, trainer))
                         header("Plan")
+                        Text("A copy of your plan and finished sessions is kept in your iCloud, so you can bring it back if you delete the app. Your name, injuries, check-ins and health data aren’t in it.").font(.footnote).foregroundStyle(Theme.faint)
                         Button("Set up a new plan") { replans = true }.buttonStyle(.side)
                         Text("For another race, date, plan or long-run day. It starts a new plan and a new history. Your current plan stays until you finish the setup.").font(.footnote).foregroundStyle(Theme.faint)
                     }
