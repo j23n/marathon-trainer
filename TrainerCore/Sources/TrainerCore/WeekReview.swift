@@ -37,6 +37,8 @@ public enum Suggestion: Sendable, Hashable {
     /// A recorded run that was better than the effort the paces come from.
     case newBest(Effort, run: String)
     case strength(Int, from: Int)
+    /// Goes on from what was really run, instead of from what was planned.
+    case rebuild(Rebuild, because: String)
 
     public var text: String {
         switch self {
@@ -44,6 +46,7 @@ public enum Suggestion: Sendable, Hashable {
         case .slowerPaces: "slow all paces down by 2%. Two runs in a row felt harder than intended, and paces you can hold do more for you."
         case .fasterPaces: "raise all paces by 2%. Your last three runs felt easier than intended."
         case let .newBest(effort, run): "update your paces. \(run) points to a \(effort.reference.rawValue) of \(Formatter.clock(effort.seconds)), faster than what I have."
+        case let .rebuild(_, reason): "rebuild the weeks ahead from what you really run. " + reason
         case let .strength(count, from) where count > from: "add one strength session a week. It supports your running more than extra distance would."
         case let .strength(count, _): count == 1
             ? "one strength session a week instead of two. One you do every week is worth more than two you skip."
@@ -56,6 +59,7 @@ public enum Suggestion: Sendable, Hashable {
         case .slowerPaces: "Slow down"
         case .fasterPaces: "Speed up"
         case .newBest: "Update paces"
+        case .rebuild: "Rebuild it"
         case let .strength(count, from): count > from ? "Add one" : count == 1 ? "Make it one" : "Make it \(count)"
         }
     }
@@ -120,6 +124,7 @@ extension Trainer {
         if canEase, days.filter({ $0 == .tired }).count >= 3 {
             return .easierNextWeek(because: "You were tired on three days or more.")
         }
+        if let rebuild = rebuild(after: week, isBehind: true) { return rebuild }
         if canEase, let run = shares[.run], run < 0.5 {
             return .easierNextWeek(because: "Stepping back in gently is safer than catching up.")
         }
@@ -139,10 +144,56 @@ extension Trainer {
         if gaps.count >= 3, gaps.suffix(3).allSatisfy({ $0 <= -2 }) {
             return .fasterPaces(Effort(effort.reference, seconds: (effort.seconds * 0.98).rounded()))
         }
+        if let rebuild = rebuild(after: week, isBehind: false) { return rebuild }
         let strength = settings.mix(on: monday).strength
         if strength > 1, let share = shares[.strength], share < 0.7 { return .strength(strength - 1, from: strength) }
         if strength == 0 { return .strength(1, from: 0) }
         return nil
+    }
+
+    /// An offer to go on from what was really run, once two weeks in a row were far from the plan, or the long runs of
+    /// the last four weeks were. One bad week can be chance, and an easier week is enough after it.
+    /// - Parameter isBehind: whether to look for less than planned, or for more.
+    private func rebuild(after week: Int, isBehind: Bool) -> Suggestion? {
+        let next = week + 1, since = plan.rebuilds.keys.max() ?? 0
+        guard week - 1 >= since, plan.phase(next) != .taper else { return nil }
+        let weeks = [week - 1, week], end = plan.monday(of: next) - 1
+        let aim = weeks.map(plannedKm).reduce(0, +), ran = weeks.map(doneKm).reduce(0, +)
+        let shares = weeks.map { doneKm($0) / max(1, plannedKm($0)) }
+        let longAim = weeks.map(plan.longKm).max() ?? 0, longest = log.longestKm(from: end - 27, through: end)
+        guard aim > 0, longAim > 0 else { return nil }
+        let share = ran / aim, isLess = shares.allSatisfy { $0 < 0.8 }, isMore = shares.allSatisfy { $0 > 1.25 }
+        let isShort = longest < longAim * 0.8
+
+        var base = Rebuild(weeklyKm: plan.fullVolume(week), longKm: plan.fullLongKm(week))
+        if isBehind {
+            guard isLess || isShort && shares[1] >= 0.5 else { return nil }
+            // Two weeks off cost some fitness, but not all of it.
+            if isLess { base.weeklyKm *= max(0.5, share) }
+            base.longKm = min(base.longKm, max(base.longKm * 0.5, longest))
+        } else {
+            guard !isShort, isMore || longest > longAim * 1.25 else { return nil }
+            // More is only a good sign when it didn't hurt.
+            guard !(0 ..< 14).contains(where: { [.pain, .ache].contains(log.feeling(on: end - $0)) }) else { return nil }
+            if isMore { base.weeklyKm *= min(1.5, share) }
+            base.longKm = max(base.longKm, longest)
+        }
+
+        var changed = log
+        changed.rebuilds[next] = base
+        let made = Trainer(settings, log: changed, today: today)
+        let ahead = next ..< plan.weekCount - 1
+        // Close to the plan's highest distances there can be nothing left to change.
+        guard ahead.contains(where: { abs(made.plan.km($0) - plan.km($0)) >= 2 || abs(made.plan.longKm($0) - plan.longKm($0)) >= 2 }) else { return nil }
+
+        func km(_ km: Double) -> String { format.distance(km, whole: true) }
+        var text = "In the last two weeks you ran \(km(ran)) of \(km(aim)), and your longest run in four weeks was \(km(longest)). "
+        text += "This week would have \(km(made.plan.km(next))) instead of \(km(plan.km(next)))"
+        if made.plan.longKm(next) != plan.longKm(next) { text += ", with a long run of \(km(made.plan.longKm(next))) instead of \(km(plan.longKm(next)))" }
+        text += "."
+        if made.plan.peakLong != plan.peakLong { text += " Your longest run before the race would be \(km(made.plan.peakLong)) instead of \(km(plan.peakLong))." }
+        if made.plan.isAmbitious { text += " The build-up would still be very ambitious, which raises your risk of injury." }
+        return .rebuild(base, because: text)
     }
 
     private struct Best {

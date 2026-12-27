@@ -12,7 +12,7 @@ public struct Trainer: Sendable {
         self.settings = settings
         self.log = log
         self.today = today
-        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks)
+        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks, rebuilds: log.rebuilds)
     }
 
     public enum Stage: Sendable, Equatable { case waiting, training, raceDay, finished }

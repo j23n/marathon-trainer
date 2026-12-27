@@ -144,6 +144,7 @@ final class AppModel {
             guard accept else { return }
             switch suggestion {
             case .easierNextWeek: log.easierWeeks.insert(review.week + 1)
+            case let .rebuild(base, _): log.rebuilds[review.week + 1] = base
             case let .slowerPaces(effort), let .fasterPaces(effort), let .newBest(effort, _): settings.setEffort(effort, from: from)
             case let .strength(count, _):
                 var mix = settings.mix(on: from)
