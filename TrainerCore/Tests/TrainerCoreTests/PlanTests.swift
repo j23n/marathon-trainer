@@ -12,6 +12,10 @@ func settings(_ change: (inout PlanSettings) -> Void = { _ in }) -> PlanSettings
 }
 
 struct DayTests {
+    @Test func longTimesAreInHours() {
+        #expect([55, 119, 120, 230].map(Formatter.duration) == ["55 min", "119 min", "2 h", "3 h 50 min"])
+    }
+
     @Test func calendar() {
         #expect(today.weekday == 5)
         #expect(PlanSettings.nextMonday(today) == Day(year: 2026, month: 12, day: 28))
