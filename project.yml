@@ -1,4 +1,4 @@
-# Marathon Trainer: one iPhone app with its widgets, the TrainerCore package with the training logic, and the app's
+# Eddie: one iPhone app with its widgets, the TrainerCore package with the training logic, and the app's
 # unit tests. XcodeGen writes MarathonTrainer.xcodeproj from this file, and git ignores the project.
 name: MarathonTrainer
 
@@ -53,7 +53,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        # The design is light. Tempo and the skies have no dark version yet.
+        # The design is light. The mascot and the skies have no dark version yet.
         INFOPLIST_KEY_UIUserInterfaceStyle: Light
         TARGETED_DEVICE_FAMILY: "1"
         # The build number script reads .git (apple-ci README, "Build numbers").

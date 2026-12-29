@@ -1,7 +1,7 @@
 @.apple-ci/claude/j23n.md
 @.apple-ci/claude/apps.md
 
-# Marathon Trainer
+# Eddie
 
 A personal trainer for a half marathon or marathon, for iPhone only. SwiftUI, no third-party dependencies. The README's "Where things are" maps the code, and "Look at any day" lists the launch arguments for checking a screen.
 
@@ -16,4 +16,4 @@ A personal trainer for a half marathon or marathon, for iPhone only. SwiftUI, no
 - `TrainerCore` uses no Apple-only framework, so `make test` runs on Linux. HealthKit, WorkoutKit and the screens need a Mac.
 - `make build` is unsigned and so has no HealthKit, iCloud or app group entitlement. To try Apple Health or the widgets in the simulator, run the app from Xcode.
 - Tests make an `AppModel` with `isConnected: false`, a folder and a clock of their own, so they never touch Health, the Watch, reminders or a real plan. iCloud is off unless a test passes a `MemoryCloud`.
-- The app's name and Tempo the hare are working titles. The name is in `Config/Project.xcconfig` and the hare in `Shared/Mascot.swift`. Don't write either anywhere else in the app.
+- The app and its trainer, a hare, are both called Eddie. The app's name is in `Config/Project.xcconfig` and the hare's in `Shared/Mascot.swift`. Don't write either anywhere else in the app. The Xcode project and its targets are called `MarathonTrainer`. Never change the bundle ID to match the name.
