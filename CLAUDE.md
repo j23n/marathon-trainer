@@ -10,6 +10,7 @@ A personal trainer for a half marathon or marathon, for iPhone only. SwiftUI, no
 - **Never change a `Role`'s raw value.** It is part of each session's ID, which the log refers to.
 - **Every change goes through `AppModel`,** which saves it and then updates the reminders and the Watch.
 - **Never save anything to Apple Health.** The app only reads. The simulator's sample run in debug builds is the one exception.
+- **Training goes by heart rate zone, only the race by pace.** The plan names zones and never depends on the person's heart rates, which only `TrainingLog.zones` holds. Repeats too short for the heart rate go by effort.
 - **The target pace is computed too.** `TargetTracker` works it out from the log, so a change to the log needs a new `Trainer`.
 - **The widgets read a copy** of the plan's file from the app group, and `AppModel` refreshes it after every change. What both need goes in `Shared`.
 - **There is no Watch app.** Runs go to Apple's Workout app through WorkoutKit, and only runs do.
