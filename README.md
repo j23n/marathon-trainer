@@ -85,4 +85,9 @@ Debug builds take launch arguments. They use a made-up plan and touch no Health,
 - `-beginner`: with `-demo`, a plan without a target. `-settings` opens the settings.
 - `-setup`: the empty app. Add `-backup` for a plan waiting in iCloud, and `-step 2` to start at the third page.
 
+- `-demo 58 -run`: the page of that day's run. `-done -review` opens the page after it.
+- `-end`: with `-settings` or `-setup`, the end of the page.
+
+`make screenshots` takes pictures of the main ones, and CI keeps them with each run on the Mac.
+
 In the simulator only, `-sample-run` puts a finished run with calories and elevation, sleep and resting pulse into Health, to see a run tick itself off.

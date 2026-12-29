@@ -87,6 +87,9 @@ struct SettingsView: View {
                     }
                     .padding(20)
                 }
+                #if DEBUG
+                .defaultScrollAnchor(Demo.showsEnd ? .bottom : nil)
+                #endif
                 .background(Theme.page)
                 .foregroundStyle(Theme.ink)
                 .navigationTitle("Settings")

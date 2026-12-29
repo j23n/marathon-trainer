@@ -54,6 +54,9 @@ struct SetupView: View {
                 .id(step)
                 .transition(.opacity)
             }
+            #if DEBUG
+            .defaultScrollAnchor(Demo.showsEnd ? .bottom : nil)
+            #endif
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.page)
             .foregroundStyle(Theme.ink)

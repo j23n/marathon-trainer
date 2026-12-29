@@ -6,6 +6,7 @@ import TrainerCore
 /// for an empty app, with `-backup` for one that finds a plan in iCloud.
 /// `-finished` shows the race's page on a day after it, and `-settings` opens the settings. `-step 2` starts the setup at its third page.
 /// `-beginner` makes it a plan without a target. `-ran 60` makes every run 60% of its planned distance. `-done` finishes the day's sessions too.
+/// `-run` opens the day's run, and `-review` the page after it, which needs `-done`. `-end` shows the end of the settings and the setup's pages.
 /// Nothing is read from or written to Health, the Watch or reminders.
 enum Demo {
     static func model() -> AppModel? {
@@ -32,6 +33,10 @@ enum Demo {
             pulses[today - back] = 52 + Double(back * 3 % 4)
         }
         model.show(BodyReport(nights: nights, pulses: pulses, today: today))
+        if let run = trainer.sessions(on: today).first(where: { $0.activity == .run }) {
+            if arguments.contains("-run") { model.link = .session(run.id) }
+            if arguments.contains("-review") { model.link = .review(run.id) }
+        }
         if arguments.contains("-finished") { model.shownDay = settings.raceDay }
         for (name, tab) in [("plan", AppModel.Tab.plan), ("progress", .progress), ("race", .race)] where arguments.contains("-" + name) { model.tab = tab }
         return model
@@ -89,6 +94,7 @@ enum Demo {
     }
 
     static var opensSettings: Bool { ProcessInfo.processInfo.arguments.contains("-settings") }
+    static var showsEnd: Bool { ProcessInfo.processInfo.arguments.contains("-end") }
 
     /// The setup's page to start with.
     static var step: Int {

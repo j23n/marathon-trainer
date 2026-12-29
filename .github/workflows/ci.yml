@@ -22,3 +22,11 @@ jobs:
 
   macos:
     uses: j23n/apple-ci/.github/workflows/macos.yml@main
+    with:
+      # Reading the heart rate zones needs the iOS 27 SDK. Without it, that code isn't compiled.
+      runner: xcode-27
+      # The image's default Xcode, 27.1, has no iPhone 17 in its own iOS.
+      xcode: "27.2"
+      run: make ci-macos screenshots
+      artifact-name: screenshots
+      artifact-path: .build/Screenshots
