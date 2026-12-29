@@ -349,6 +349,17 @@ struct PlanTests {
         } }
     }
 
+    @Test func whoeverRunsSteadilyIsNotSentToWalkBreaks() {
+        func pick(_ km: Double, easy: Double, isBeginner: Bool = false) -> PlanKind {
+            settings { $0.weeklyKm = km; $0.setPace(PaceChoice(easy: easy, target: 365, isBeginner: isBeginner), from: nil) }.suggestedPlan
+        }
+        #expect(pick(10, easy: 430) == .finish)
+        #expect(pick(10, easy: 480) == .runWalk)
+        #expect(pick(10, easy: 430, isBeginner: true) == .runWalk)
+        #expect(pick(15, easy: 480) == .finish)
+        #expect(pick(25, easy: 480) == .allRound)
+    }
+
     @Test func racePlanAddsUp() throws {
         for distance in RaceDistance.allCases {
             let race = try #require(RacePlan(plan: TrainingPlan(settings { $0.distance = distance }), on: today))

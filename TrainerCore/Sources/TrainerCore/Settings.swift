@@ -174,6 +174,13 @@ public struct PlanSettings: Codable, Hashable, Sendable {
     public var latestPace: PaceChoice { paces.last?.value ?? PaceChoice(easy: 450, target: 410) }
     public func mix(on day: Day) -> Mix { mixes.value(on: day) ?? Mix() }
 
+    /// The plan to recommend. Whoever runs a steady pace already doesn't need planned walk breaks, also on few km a week.
+    public var suggestedPlan: PlanKind {
+        if weeklyKm >= PlanKind.allRound.suggestedMinimum { return .allRound }
+        let isRunner = !latestPace.isBeginner && latestPace.easy < 450
+        return weeklyKm >= PlanKind.finish.suggestedMinimum || isRunner ? .finish : .runWalk
+    }
+
     /// `day` is where the change starts. Without one it replaces the choice for the whole plan.
     public mutating func setMix(_ mix: Mix, from day: Day?) {
         if let day, day > mixes[0].from { mixes.set(mix, from: day) } else { mixes = [Dated(from: firstDay, value: mix)] }
