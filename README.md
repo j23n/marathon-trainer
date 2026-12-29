@@ -23,6 +23,7 @@ Once per Mac, install Xcode 26 or later and [XcodeGen](https://github.com/yonask
 ## Where things are
 
 - `TrainerCore`: the training logic, without any screens. The plan is computed from the settings and the log, never stored. Tests are in `TrainerCore/Tests`.
+- `TrainerCore/Sources/TrainerCore/RunWalk.swift`: the runs of the run-walk plan, with their walk breaks.
 - `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, and what that does to the rest of the week.
 - `TrainerCore/Sources/TrainerCore/TargetPace.swift`: how the target pace moves every Monday, and a beginner's first paces.
 - `App/AppModel.swift`: every change goes through here. It saves, then updates reminders and the Watch.
