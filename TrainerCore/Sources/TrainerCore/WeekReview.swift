@@ -118,11 +118,11 @@ extension Trainer {
 
     private func headline(_ week: Int, _ shares: [WeekReview.Group: Double], _ offer: Offer?) -> (String, String) {
         let move = targetMove(after: week)
-        if let move, move.from == nil { return ("Your paces are ready", "I worked them out from your runs.") }
+        if let move, move.from == nil { return ("Your finish estimate is ready", "I worked it out from your runs.") }
         if case .rebuild = offer?.suggestion {
             return ((offer?.ran ?? 0) < (offer?.planned ?? 0) ? "Less running than planned" : "More running than planned", "Let us fit the plan to you.")
         }
-        if let move, let from = move.from, move.to.goal > from.goal { return ("A little slower for now", "Your last two runs felt harder than planned.") }
+        if let move, let from = move.from, move.to.goal > from.goal { return ("A little slower for now", move.cause == .heartRate ? "Your heart rate was higher than your pace suggests." : "Your last two runs felt harder than planned.") }
         if shares[.run] == nil { return ("Your plan is under way", "The first runs come this week.") }
         let points = estimates
         let gain = points.count > 1 ? Int(((points[0].middle - points[points.count - 1].middle) / 60).rounded(.down)) : 0

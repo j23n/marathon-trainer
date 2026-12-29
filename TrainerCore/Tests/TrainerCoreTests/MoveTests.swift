@@ -145,7 +145,7 @@ struct MoveTests {
     @Test func aKeyRunThatMovesNextToAnotherIsACaution() {
         // With five runs, Tuesday is hills, Wednesday easy and Thursday goal pace.
         let coach = Trainer(settings { $0.plan = .time; $0.weeklyKm = 40 }, log: TrainingLog(), today: start + 1)
-        #expect(coach.offer(2)?.caution == "Hills would then be right next to Goal-pace run. Two key runs in a row are a lot.")
+        #expect(coach.offer(2)?.caution == "Hills would then be right next to Steady run. Two key runs in a row are a lot.")
     }
 
     @Test func notTheRaceAndNothingBehind() {

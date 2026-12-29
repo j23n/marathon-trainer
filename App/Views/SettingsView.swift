@@ -74,7 +74,7 @@ struct SettingsView: View {
                         header("Apple Watch and Health")
                         watch(trainer)
                         health(trainer)
-                        header("Paces")
+                        header("Zones and target")
                         paces(trainer)
                         header("You")
                         FieldRow(title: "Your name") {
@@ -87,6 +87,9 @@ struct SettingsView: View {
                     }
                     .padding(20)
                 }
+                #if DEBUG
+                .defaultScrollAnchor(Demo.showsEnd ? .bottom : nil)
+                #endif
                 .background(Theme.page)
                 .foregroundStyle(Theme.ink)
                 .navigationTitle("Settings")
@@ -136,7 +139,7 @@ struct SettingsView: View {
         PaceEditor(format: trainer.format, distance: distance, choice: Binding { shown } set: { newPace = $0 == current ? nil : $0 })
         if let new = newPace {
             if !new.isBeginner { TargetNote(choice: new, distance: distance) }
-            Button(new.isBeginner ? "Run by feel from today" : "Use this target from today") {
+            Button(new.isBeginner ? "Work it out from my runs" : "Use this target from today") {
                 withAnimation {
                     model.setPace(new)
                     newPace = nil
@@ -144,6 +147,6 @@ struct SettingsView: View {
             }
             .buttonStyle(.main)
         }
-        if let pace = newPace == nil ? trainer.pace : shown.pace(for: distance) { PaceLadder(format: trainer.format, pace: pace) }
+        ZoneCard(format: trainer.format, lines: newPace == nil ? trainer.zoneLines : ZoneLine.all(for: distance, zones: trainer.log.zones, pace: shown.pace(for: distance)))
     }
 }
