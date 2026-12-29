@@ -5,14 +5,14 @@ public enum Phase: String, CaseIterable, Sendable {
     public var focus: String {
         switch self {
         case .base: "Easy km and hills"
-        case .build: "Intervals and goal pace"
+        case .build: "Intervals and race effort"
         case .peak: "Longest runs"
         case .taper: "Rest, then race"
         }
     }
 }
 
-/// How fast someone is from a day on. `nil` while a beginner still runs by feel.
+/// How fast someone is from a day on. `nil` until a beginner's runs have shown it.
 struct PaceStep: Hashable, Sendable {
     let from: Day
     let fitness: Fitness?
@@ -27,6 +27,8 @@ public struct TrainingPlan: Sendable {
     public let rebuilds: [Int: Rebuild]
     /// What the paces come from, oldest first.
     let paceSteps: [PaceStep]
+    /// Only to say the heart rates next to a zone. The plan is the same without them.
+    let zones: HeartZones?
     public let format: Formatter
 
     /// Whole weeks from the start to the race. The rest of the week the plan was made in doesn't count.
@@ -67,11 +69,12 @@ public struct TrainingPlan: Sendable {
         })
     }
 
-    init(_ settings: PlanSettings, easierWeeks: Set<Int>, rebuilds: [Int: Rebuild], paceSteps: [PaceStep]) {
+    init(_ settings: PlanSettings, easierWeeks: Set<Int>, rebuilds: [Int: Rebuild], paceSteps: [PaceStep], zones: HeartZones? = nil) {
         self.settings = settings
         self.easierWeeks = easierWeeks
         self.rebuilds = rebuilds
         self.paceSteps = paceSteps
+        self.zones = zones
         format = Formatter(settings.unit)
         let full = settings.distance == .full
         let raceWeek = settings.raceDay.monday, isCut = settings.firstDay.weekday > 0
@@ -146,7 +149,7 @@ public struct TrainingPlan: Sendable {
         if week < steadyWeeks { return week < firstWholeWeek ? "The rest of this week" : "Steady, before the distance grows" }
         return switch phase(week) {
         case .base: "Easy distance and hills"
-        case .build: "Intervals and goal pace"
+        case .build: "Intervals and race effort"
         case .peak: "The longest runs"
         case .taper: "Freshen up"
         }
@@ -192,7 +195,7 @@ public struct TrainingPlan: Sendable {
         self.week(week).joined().reduce(0) { $0 + ($1.km ?? 0) }
     }
 
-    /// `nil` while a beginner still runs by feel.
+    /// `nil` until a beginner's runs have shown it.
     public func pace(on day: Day) -> Pace? {
         let step = paceSteps.last { $0.from <= day } ?? paceSteps.first
         return step?.fitness.map { Pace($0, for: settings.distance) }

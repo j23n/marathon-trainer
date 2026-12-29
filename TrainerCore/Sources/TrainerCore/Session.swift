@@ -23,7 +23,7 @@ public enum Role: String, Codable, Sendable {
         switch self {
         case .long: "Long"
         case .quality: "Hard"
-        case .goalPace: "Pace"
+        case .goalPace: "Steady"
         case .easy, .recovery: "Easy"
         case .strength: "Lift"
         case .core: "Core"
@@ -86,7 +86,9 @@ public struct WatchWorkout: Hashable, Sendable {
     public struct Part: Hashable, Sendable {
         public var name: String
         public var goal: Goal
-        /// Seconds per km.
+        /// The heart rate zone to stay in. The Watch knows the person's own.
+        public var zone: Zone?
+        /// Seconds per km. Only the race has it.
         public var pace: ClosedRange<Double>?
         public var isRecovery = false
     }
@@ -128,6 +130,8 @@ public struct Session: Identifiable, Hashable, Sendable {
     /// Strength, core and yoga are only names. What the person does then is up to them, so the rest is for runs.
     public var km: Double?
     public var minutes: Int?
+    /// The zone most of a run is in. `nil` for the race and for repeats that are over before the heart catches up.
+    public var zone: Zone?
     public var target: String?
     public var goal: String?
     public var steps: [Step] = []

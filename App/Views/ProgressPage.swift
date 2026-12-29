@@ -120,12 +120,12 @@ struct ProgressPage: View {
     }
 }
 
-/// Tells a beginner when their paces and finish time come.
+/// Tells a beginner when their finish time comes.
 struct FeelNote: View {
     var body: some View {
         HStack(spacing: 12) {
             MascotView(mood: .ready, width: 76)
-            Text("No pace needed. You run by feel at first. After two weeks I work out your paces and a finish time from your runs.").font(.subheadline)
+            Text("No pace needed. You train by heart rate zones, and after two weeks I work out a finish time from your runs.").font(.subheadline)
         }
         .note()
         .accessibilityElement(children: .combine)

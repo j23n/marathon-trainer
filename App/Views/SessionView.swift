@@ -117,7 +117,9 @@ struct SessionView: View {
         if !WatchRuns.isSupported { return "This needs an iPhone with a paired Apple Watch." }
         if model.watchAccess == .declined { return "Your Watch did not get the run, because access is off. Turn it on in Settings, under Privacy & Security, Workouts." }
         if !model.canSend(session) { return "Your Watch shows a week ahead. You can send this from \((session.day - 6).text(.short))." }
-        return "Opens in Apple’s own Workout app, paces included"
+        if session.isRace { return "Opens in Apple’s own Workout app, paces included" }
+        if session.zone == nil { return "Opens in Apple’s own Workout app, step by step" }
+        return "Opens in Apple’s own Workout app, and tells you when you leave your zone"
     }
 }
 

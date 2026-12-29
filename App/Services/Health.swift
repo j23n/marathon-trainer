@@ -4,7 +4,7 @@ import os
 import TrainerCore
 import WorkoutKit
 
-/// Reads workouts with their effort, calories and heart rate, and sleep from Apple Health. It never saves anything there.
+/// Reads workouts with their effort, calories and heart rate, the heart rate zones, and sleep from Apple Health. It never saves anything there.
 ///
 /// Apple never says whether someone declined reading, so no data and no permission look the same here.
 nonisolated struct Health: Sendable {
@@ -56,7 +56,8 @@ nonisolated struct Health: Sendable {
     /// - Parameters:
     ///   - sessions: which session each run on the watch belongs to, by the id of its plan.
     ///   - efforts: the ratings known so far, by workout. Without it, ratings aren't read.
-    func workouts(from: Day, sessions: [UUID: String] = [:], efforts: [UUID: Int]?) async -> [RecordedWorkout]? {
+    ///   - steady: the steady parts known so far, by workout.
+    func workouts(from: Day, sessions: [UUID: String] = [:], efforts: [UUID: Int]?, steady: [UUID: [SteadyPart]] = [:]) async -> [RecordedWorkout]? {
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: from.date(), end: nil))],
             sortDescriptors: [SortDescriptor(\.startDate)])
@@ -78,13 +79,16 @@ nonisolated struct Health: Sendable {
             var effort = efforts?[workout.uuid]
             // Someone can still rate or change a run from the last days. Older ones stay as they are.
             if let efforts, activity == .run, efforts[workout.uuid] == nil || workout.startDate > recent { effort = await rating(of: workout) }
+            var parts = steady[workout.uuid]
+            // A run can arrive before all of its heart rates do.
+            if activity == .run, parts == nil || parts?.isEmpty == true && workout.startDate > recent { parts = await self.steady(in: workout) }
             made.append(RecordedWorkout(
                 id: workout.uuid, activity: activity, day: Day(workout.startDate), seconds: workout.duration,
                 km: activity == .run ? workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) : nil,
                 averagePulse: pulse?.averageQuantity()?.doubleValue(for: beats),
                 peakPulse: pulse?.maximumQuantity()?.doubleValue(for: beats),
                 calories: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()),
-                elevation: (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?.doubleValue(for: .meter()), effort: effort, sessionID: session))
+                elevation: (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?.doubleValue(for: .meter()), effort: effort, sessionID: session, steady: parts))
         }
         return made
     }
@@ -96,6 +100,49 @@ nonisolated struct Health: Sendable {
             sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1)
         guard let score = try? await query.result(for: store).first?.quantity.doubleValue(for: .appleEffortScore()), score >= 1 else { return nil }
         return min(10, Int(score.rounded()))
+    }
+
+    /// The parts of a run that show which pace goes with which heart rate. `nil` when they can't be read.
+    private func steady(in workout: HKWorkout) async -> [SteadyPart]? {
+        do {
+            let pulse = try await series(.heartRate, in: workout), distance = try await series(.distanceWalkingRunning, in: workout)
+            let beats = HKUnit.count().unitDivided(by: .minute())
+            return SteadyPart.find(pulse: pulse.map { ($0.from, $0.quantity.doubleValue(for: beats)) },
+                                   distance: distance.map { ($0.from, $0.to, $0.quantity.doubleValue(for: .meterUnit(with: .kilo))) })
+        } catch {
+            Self.log.error("Reading a run's heart rate failed: \(error)")
+            return nil
+        }
+    }
+
+    /// Every single measurement of a workout, in seconds from its start. Health merges older ones into long samples,
+    /// which an ordinary query would return as one.
+    private func series(_ type: HKQuantityTypeIdentifier, in workout: HKWorkout) async throws -> [(from: Double, to: Double, quantity: HKQuantity)] {
+        let query = HKQuantitySeriesSampleQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(type), predicate: HKQuery.predicateForObjects(from: workout)), options: .orderByQuantitySampleStartDate)
+        var made: [(from: Double, to: Double, quantity: HKQuantity)] = []
+        for try await entry in query.results(for: store) {
+            made.append((entry.dateInterval.start.timeIntervalSince(workout.startDate), entry.dateInterval.end.timeIntervalSince(workout.startDate), entry.quantity))
+        }
+        return made
+    }
+
+    /// The person's heart rate zones, which Apple works out unless they set their own. The Watch uses the same ones.
+    /// `nil` before iOS 27, and in a build from before Xcode 27.
+    func zones() async -> HeartZones? {
+        #if compiler(>=6.4)
+        guard #available(iOS 27, *) else { return nil }
+        do {
+            let found = try await store.preferredWorkoutZoneConfiguration(for: HKQuantityType(.heartRate))
+            let beats = HKUnit.count().unitDivided(by: .minute())
+            return found.flatMap { HeartZones(starts: $0.zones.dropFirst().compactMap { $0.minimum?.doubleValue(for: beats) }) }
+        } catch {
+            Self.log.error("Reading the heart rate zones failed: \(error)")
+            return nil
+        }
+        #else
+        return nil
+        #endif
     }
 
     private static func activity(_ type: HKWorkoutActivityType) -> Activity? {

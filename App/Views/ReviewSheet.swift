@@ -76,7 +76,9 @@ struct ReviewSheet: View {
     }
 
     private func recording(_ workout: RecordedWorkout, _ done: Completion, _ trainer: Trainer) -> some View {
-        let format = trainer.format, session = trainer.session(id: id)
+        let format = trainer.format
+        // Only an even run is in one zone from start to end.
+        let zone = trainer.session(id: id).flatMap { $0.steps.count == 1 ? $0.zone : nil }
         return VStack(alignment: .leading, spacing: 12) {
             if pulse.count > 5 {
                 HStack {
@@ -84,20 +86,28 @@ struct ReviewSheet: View {
                     Spacer()
                     if let peak = workout.peakPulse { Text("Peak \(Int(peak.rounded()))").font(.footnote).foregroundStyle(Theme.faint) }
                 }
-                let low = (pulse.map(\.beats).min() ?? 60) - 10
-                Chart(Array(pulse.enumerated()), id: \.offset) { _, point in
-                    AreaMark(x: .value("Minute", point.minute), yStart: .value("Low", low), yEnd: .value("Heart rate", point.beats))
-                        .foregroundStyle(.linearGradient(colors: [Color(hex: 0xE4476B).opacity(0.35), Color(hex: 0xE4476B).opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("Minute", point.minute), y: .value("Heart rate", point.beats))
-                        .foregroundStyle(Color(hex: 0xE4476B)).lineStyle(.init(lineWidth: 2.5, lineJoin: .round))
+                let low = (pulse.map(\.beats).min() ?? 60) - 10, high = (pulse.map(\.beats).max() ?? 180) + 5
+                let bounds = zone.flatMap { trainer.log.zones?.bounds(of: $0) }
+                let from = max(low, bounds?.from ?? low), to = min(high, bounds?.to ?? high), hasBand = bounds != nil && from < to
+                Chart {
+                    if hasBand {
+                        RectangleMark(yStart: .value("From", from), yEnd: .value("To", to)).foregroundStyle(Theme.green.opacity(0.16))
+                    }
+                    ForEach(Array(pulse.enumerated()), id: \.offset) { _, point in
+                        AreaMark(x: .value("Minute", point.minute), yStart: .value("Low", low), yEnd: .value("Heart rate", point.beats))
+                            .foregroundStyle(.linearGradient(colors: [Color(hex: 0xE4476B).opacity(0.35), Color(hex: 0xE4476B).opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        LineMark(x: .value("Minute", point.minute), y: .value("Heart rate", point.beats))
+                            .foregroundStyle(Color(hex: 0xE4476B)).lineStyle(.init(lineWidth: 2.5, lineJoin: .round))
+                    }
                 }
-                .chartYScale(domain: low ... (pulse.map(\.beats).max() ?? 180) + 5)
+                .chartYScale(domain: low ... high)
                 .chartXAxis {
                     AxisMarks { value in
                         AxisValueLabel { if let minute = value.as(Int.self) { Text("\(minute) min") } }
                     }
                 }
                 .frame(height: 130)
+                if let zone, hasBand { Text("The green band is \(zone.name.lowercased()), where this run belongs.").font(.footnote).foregroundStyle(Theme.faint) }
             }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
                 GridRow {
@@ -109,8 +119,8 @@ struct ReviewSheet: View {
                 Divider()
                 row("Distance", done.km.map { format.distance($0) } ?? "", workout.km.map { format.distance($0) } ?? "")
                 row("Time", done.minutes.map { "About " + TrainerCore.Formatter.duration($0) } ?? "", TrainerCore.Formatter.clock(workout.seconds))
-                if let pace = workout.pace { row("Average pace", (session?.badge == .easy ? trainer.plan.pace(on: done.day) : nil).map { format.pace($0.easy) } ?? "", format.pace(pace)) }
-                if let beats = workout.averagePulse { row("Average heart rate", "", "\(Int(beats.rounded()))") }
+                if let pace = workout.pace { row("Average pace", "", format.pace(pace)) }
+                if let beats = workout.averagePulse { row("Average heart rate", zone.flatMap { trainer.log.zones?.text($0) } ?? "", "\(Int(beats.rounded()))") }
                 if let calories = TrainerCore.Formatter.calories(workout.calories) { row("Calories", "", calories) }
                 if let elevation = format.elevation(workout.elevation) { row("Elevation", "", elevation) }
             }

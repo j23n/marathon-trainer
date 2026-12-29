@@ -144,7 +144,7 @@ struct HealthTests {
         let baseline = try #require(Baseline(runs, today: start))
         #expect(baseline.weeks == [0, 0, 0, 0, 0, 0, 5, 16])
         #expect(baseline.longestKm == 10)
-        #expect(baseline.easyPace == 400)
+        #expect(baseline.easyPace(for: .full) == 400)
         #expect(baseline.weeklyKm == 10.5)
         #expect(Baseline([run(-60, km: 30)], today: start) == nil)
     }
@@ -298,7 +298,7 @@ struct TargetPaceTests {
         let made = coach(day: 14, runs: runs, beginner)
         let pace = try #require(made.pace)
         #expect(abs(pace.easyAverage - 469.2) < 0.1)
-        #expect(made.review(1).title == "Your paces are ready")
+        #expect(made.review(1).title == "Your finish estimate is ready")
         #expect(made.targetMove(after: 1)?.from == nil)
         #expect(made.estimates.map(\.week) == [2])
         // One run says too little, and without a recording it stays by feel.

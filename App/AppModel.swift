@@ -17,6 +17,8 @@ final class AppModel {
     private(set) var foundBackup: Backup?
     /// Whether the person has answered what this app may read in Apple Health.
     private(set) var hasAnsweredHealth: Bool
+    /// The zones Apple Health had while the first plan was being set up.
+    private var foundZones: HeartZones?
     /// The day on screen in Today.
     var shownDay: Day
     var tab = Tab.today
@@ -78,6 +80,8 @@ final class AppModel {
 
     var now: Date { clock() }
     var today: Day { Day(clock()) }
+    /// The heart rate zones from Apple Health. `nil` until they could be read.
+    var zones: HeartZones? { trainer?.log.zones ?? foundZones }
 
     // MARK: Changing things
 
@@ -123,7 +127,9 @@ final class AppModel {
     func begin(_ settings: PlanSettings) {
         // Whoever sets up a new plan has passed the one in iCloud by.
         forgetFoundBackup()
-        replace(with: settings, TrainingLog(), id: UUID())
+        var log = TrainingLog()
+        log.zones = zones
+        replace(with: settings, log, id: UUID())
         Task { await askForAccess() }
     }
 
@@ -275,7 +281,8 @@ final class AppModel {
     func connectHealth() async -> HealthAnswer {
         guard Health.isAvailable, await health.ask() else { return .noPrompt }
         rememberHealthAnswer()
-        let baseline = Baseline(await health.workouts(from: today - 56, efforts: nil) ?? [], today: today)
+        foundZones = await health.zones()
+        let baseline = Baseline(await health.workouts(from: today - 56, efforts: nil) ?? [], zones: foundZones, today: today)
         await refresh()
         return .answered(baseline)
     }
@@ -334,13 +341,19 @@ final class AppModel {
 
     private func readHealth(tells: Bool) async {
         guard let before = trainer else { return }
-        let from = min(before.firstDay, today - 7)
-        let found = await health.workouts(from: from, sessions: before.log.watchRuns, efforts: before.log.workouts.compactMapValues(\.effort))
+        // The runs from before the plan show the pace in each zone while there are few others.
+        let from = min(before.firstDay, today) - 42
+        let zones = await health.zones()
+        let found = await health.workouts(from: from, sessions: before.log.watchRuns, efforts: before.log.workouts.compactMapValues(\.effort),
+                                          steady: before.log.workouts.compactMapValues(\.steady)) ?? []
         // An empty answer can also mean that access was taken away, which is no reason to forget anything.
-        if let found, !found.isEmpty, var next = trainer {
-            next.log.replaceWorkouts(with: found)
-            _ = next.take(Array(next.log.workouts.values))
-            next.attach()
+        if !found.isEmpty || zones != nil, var next = trainer {
+            if let zones { next.log.zones = zones }
+            if !found.isEmpty {
+                next.log.replaceWorkouts(with: found)
+                _ = next.take(Array(next.log.workouts.values))
+                next.attach()
+            }
             if next.log != trainer?.log {
                 let old = trainer?.log
                 set(next.settings, next.log)

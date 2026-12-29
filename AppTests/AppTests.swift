@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TrainerCore
+import WorkoutKit
 @testable import MarathonTrainer
 
 private let start = Day(year: 2026, month: 12, day: 28)
@@ -325,5 +326,19 @@ struct WatchRunTests {
         #expect(WatchRuns.plan(run, steps).id == id)
         run.title += ", changed"
         #expect(WatchRuns.plan(run, steps).id != id)
+    }
+
+    @Test func trainingAlertsByZoneAndTheRaceByPace() throws {
+        let trainer = Trainer(settings(), log: TrainingLog(), today: start)
+        func alert(_ run: Session) throws -> (any WorkoutAlert)? {
+            guard case let .custom(workout) = WatchRuns.plan(run, try #require(run.watch)).workout else { return nil }
+            return workout.blocks.first?.steps.first?.step.alert
+        }
+        let easy = try #require(trainer.sessions(on: start + 2).first { $0.badge == .easy })
+        #expect(try (alert(easy) as? HeartRateZoneAlert)?.zone == 2)
+        // The heart is too slow for 45 seconds uphill.
+        let hills = try #require(trainer.sessions(on: start + 1).first { $0.badge == .hills })
+        #expect(try alert(hills) == nil)
+        #expect(try alert(try #require(trainer.race)) is SpeedRangeAlert)
     }
 }

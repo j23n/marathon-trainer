@@ -14,18 +14,22 @@ PROJECT_INPUTS := Config/Project.xcconfig $(shell find App Shared Widgets AppTes
 
 include .apple-ci/apple.mk
 
-.PHONY: help bootstrap test ci-linux ci-macos clean
+.PHONY: help bootstrap test screenshots ci-linux ci-macos clean
 
 help:
 	@echo "make bootstrap  XcodeGen and the Xcode project"
 	@echo "make test       the training logic's tests (macOS and Linux)"
 	@echo "make build      the app for the iOS Simulator, unsigned"
 	@echo "make test-app   the app's tests in the iOS Simulator"
+	@echo "make screenshots  pictures of the demo screens, in .build/Screenshots"
 	@echo "make ci-linux | ci-macos   what CI runs"
 
 bootstrap: tools project
 
 test: swift-test
+
+screenshots: build
+	./scripts/screenshots.sh '$(DERIVED_DATA)/Build/Products/$(CONFIG)-iphonesimulator/MarathonTrainer.app' .build/Screenshots
 
 ci-linux: test
 
