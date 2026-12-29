@@ -377,7 +377,8 @@ extension TrainingPlan {
         let longest = (steadyWeeks ..< weekCount - 1).map(longKm)
         // Even the fastest build-up can leave the longest run far from the race's distance.
         if peakLong < settings.distance.km * 0.55 {
-            return Warning(title: "There are too few weeks", text: "Your longest run before the race is \(format.distance(peakLong, whole: true)), so plan on walk breaks. Racing on so little raises your risk of injury.", longest: longest)
+            let advice = settings.distance == .full ? "plan on walk breaks" : "start very slowly"
+            return Warning(title: "There are too few weeks", text: "Your longest run before the race is \(format.distance(peakLong, whole: true)), so \(advice). Racing on so little raises your risk of injury.", longest: longest)
         }
         return Warning(title: "That is a steep climb", text: "Your long run has to grow by about \(longStepText) at a time. That raises your risk of injury.", longest: longest)
     }

@@ -295,6 +295,99 @@ struct PlanTests {
         } }
     }
 
+    /// A half marathon on the run-walk plan, from 10 km a week.
+    private func runWalk(_ change: (inout PlanSettings) -> Void = { _ in }) -> TrainingPlan {
+        TrainingPlan(settings { $0.distance = .half; $0.plan = .runWalk; $0.weeklyKm = 10; change(&$0) })
+    }
+
+    private func run(_ role: Role, in week: Int, of plan: TrainingPlan) -> Session? { plan.week(week).joined().first { $0.role == role } }
+
+    /// Whether a run has planned walk breaks. Walking back down a hill isn't one.
+    private func hasWalkBreaks(_ run: Session) -> Bool {
+        run.steps.contains { $0.detail.contains("walk 1 min") || $0.name.contains("Walk") } || run.watch?.blocks.flatMap(\.parts).contains { $0.name == "Walk" } == true
+    }
+
+    @Test func runWalkRunsDifferWithinAWeek() {
+        let plan = runWalk()
+        for week in 0 ..< plan.weekCount - 1 {
+            guard let quality = run(.quality, in: week, of: plan), let easy = run(.easy, in: week, of: plan) else {
+                Issue.record("Week \(week) lacks a run"); continue
+            }
+            #expect(quality.steps.count > 1 && easy.steps.count == 1)
+            #expect(quality.watch?.blocks != easy.watch?.blocks)
+        }
+    }
+
+    @Test func walkBreaksGetFurtherApartUntilTheyAreGone() {
+        let plan = runWalk()
+        for (role, weeks) in [(Role.easy, 8), (.long, 12)] {
+            var minutes: [Double] = []
+            for week in 0 ..< plan.weekCount - 1 {
+                guard let run = run(role, in: week, of: plan) else { Issue.record("Week \(week) lacks a run"); continue }
+                #expect(hasWalkBreaks(run) == (week < weeks), "\(role) week \(week)")
+                if week < weeks, case let .seconds(time) = run.watch?.blocks.first?.parts.first?.goal { minutes.append(time / 60) }
+            }
+            #expect(minutes.count == weeks && minutes.first == 4 && minutes.last == 20, "\(minutes)")
+            #expect(minutes == minutes.sorted())
+        }
+    }
+
+    /// The run-walk plan trains by heart rate zones like the others, and only the race has a pace.
+    @Test func runWalkGoesByZones() {
+        let plan = runWalk()
+        for run in (0 ..< plan.weekCount).flatMap({ plan.week($0).joined() }) where run.activity == .run && !run.isRace {
+            let parts = run.watch?.blocks.flatMap(\.parts) ?? []
+            #expect(parts.allSatisfy { $0.pace == nil } && run.steps.allSatisfy { !$0.detail.contains("/km") }, "\(run.title)")
+            if run.role == .easy { #expect(run.zone == .easy && parts.allSatisfy { $0.zone == .easy || $0.isRecovery }) }
+        }
+    }
+
+    /// Run-walk is where someone starts. By the taper it's the same as the other plan with three runs.
+    @Test func noPlanWalksInTheTaperOrTheRace() {
+        for distance in RaceDistance.allCases { for weeks in 4 ... 40 { for isBeginner in [false, true] {
+            func plan(_ kind: PlanKind) -> TrainingPlan {
+                runWalk { $0.distance = distance; $0.plan = kind; $0.raceDay = $0.firstDay + weeks * 7 - 1; $0.setPace(PaceChoice(easy: 430, target: 365, isBeginner: isBeginner), from: nil) }
+            }
+            let walking = plan(.runWalk), running = plan(.finish)
+            for week in walking.buildUp ..< walking.weekCount {
+                let runs = walking.week(week).joined().filter { $0.activity == .run }
+                #expect(!runs.contains(where: hasWalkBreaks), "\(distance) \(weeks) weeks, week \(week)")
+                #expect(Set(runs.map(\.badge)) == Set(running.week(week).joined().filter { $0.activity == .run }.map(\.badge)))
+            }
+        } } }
+    }
+
+    @Test func runWalkWorkoutsCoverTheirDistance() {
+        for distance in RaceDistance.allCases { for weekly in [10.0, 25, 40] {
+            let plan = runWalk { $0.distance = distance; $0.weeklyKm = weekly }
+            for run in (0 ..< plan.weekCount - 1).flatMap({ plan.week($0).joined() }) where run.activity == .run && hasWalkBreaks(run) {
+                var km = 0.0, seconds = 0.0
+                for block in run.watch?.blocks ?? [] { for part in block.parts {
+                    guard case let .seconds(time) = part.goal else { Issue.record("\(run.title) has a part without a time"); continue }
+                    // Uphill it's about 7:30 per km, and on foot about 10:30.
+                    let paces = plan.pace(on: run.day)
+                    let running = part.name == "Run" ? paces?.easyAverage : part.name == "Race effort" ? paces?.goal : nil
+                    let pace = part.isRecovery ? 630 : running ?? 450
+                    km += Double(block.times) * time / pace
+                    seconds += Double(block.times) * time
+                } }
+                #expect(abs(km - (run.km ?? 0)) <= 0.5, "\(run.title): \(run.km ?? 0) km, watch \(km)")
+                #expect(abs(seconds / 60 - Double(run.minutes ?? 0)) <= 2.5, "\(run.title)")
+            }
+        } }
+    }
+
+    @Test func whoeverRunsSteadilyIsNotSentToWalkBreaks() {
+        func pick(_ km: Double, easy: Double, isBeginner: Bool = false) -> PlanKind {
+            settings { $0.weeklyKm = km; $0.setPace(PaceChoice(easy: easy, target: 365, isBeginner: isBeginner), from: nil) }.suggestedPlan
+        }
+        #expect(pick(10, easy: 430) == .finish)
+        #expect(pick(10, easy: 480) == .runWalk)
+        #expect(pick(10, easy: 430, isBeginner: true) == .runWalk)
+        #expect(pick(15, easy: 480) == .finish)
+        #expect(pick(25, easy: 480) == .allRound)
+    }
+
     @Test func racePlanAddsUp() throws {
         for distance in RaceDistance.allCases {
             let race = try #require(RacePlan(plan: TrainingPlan(settings { $0.distance = distance }), on: today))

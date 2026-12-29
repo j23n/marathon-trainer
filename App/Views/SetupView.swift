@@ -295,10 +295,6 @@ struct SetupView: View {
 
     private var isFilled: Bool { if case .found = health { true } else { false } }
 
-    private var suggested: PlanKind {
-        draft.weeklyKm >= PlanKind.allRound.suggestedMinimum ? .allRound : draft.weeklyKm >= PlanKind.finish.suggestedMinimum ? .finish : .runWalk
-    }
-
     @ViewBuilder private var planStep: some View {
         Title("Choose your plan")
         ForEach(PlanKind.allCases, id: \.self) { kind in
@@ -307,14 +303,14 @@ struct SetupView: View {
                     HStack {
                         Text(kind.name).font(.headline)
                         Spacer()
-                        if kind == suggested {
+                        if kind == draft.suggestedPlan {
                             Text("My pick for you").font(.caption.weight(.semibold)).foregroundStyle(Theme.green)
                                 .padding(.horizontal, 9).padding(.vertical, 4).background(Theme.note, in: .capsule)
                         }
                     }
                     Text(kind.summary).font(.subheadline).foregroundStyle(Theme.soft)
                     Text("\(kind.runsPerWeek) runs a week, up to \(plan.format.distance(kind.ceiling(draft.distance), whole: true))").font(.subheadline.weight(.medium))
-                    if draft.weeklyKm < kind.suggestedMinimum {
+                    if draft.weeklyKm < kind.suggestedMinimum, kind != draft.suggestedPlan {
                         Text("A big step from \(plan.format.distance(draft.weeklyKm, whole: true)) a week. Better once you run about \(plan.format.distance(kind.suggestedMinimum, whole: true)).")
                             .font(.footnote).foregroundStyle(Activity.yoga.strongColor)
                     }

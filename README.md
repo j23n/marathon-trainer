@@ -23,6 +23,7 @@ Once per Mac, install Xcode 27 or later and [XcodeGen](https://github.com/yonask
 ## Where things are
 
 - `TrainerCore`: the training logic, without any screens. The plan is computed from the settings and the log, never stored. Tests are in `TrainerCore/Tests`.
+- `TrainerCore/Sources/TrainerCore/RunWalk.swift`: the first weeks of the run-walk plan, until its runs have no walk breaks left.
 - `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, and what that does to the rest of the week.
 - `TrainerCore/Sources/TrainerCore/HeartZones.swift`: the heart rate zones, and what someone's runs say about their pace in each.
 - `TrainerCore/Sources/TrainerCore/TargetPace.swift`: how the target pace moves every Monday, and a beginner's first estimate.
@@ -43,7 +44,7 @@ Every run is planned by Apple's five heart rate zones, which the Watch knows too
 | Easy and long runs | Zone 2 |
 | Steady runs, and the quick finish of a long run | Zone 3 for a marathon, zone 4 for a half |
 | Threshold repeats of 2 km | Zone 4 |
-| Hills and 1 km repeats | Effort, because they are over before the heart rate catches up |
+| Hills, 1 km repeats and the run-walk plan's race-effort repeats | Effort, because they are over before the heart rate catches up |
 | Warm-up and cool-down | By feel, no higher than zone 2 |
 | The race | Pace |
 

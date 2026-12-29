@@ -6,8 +6,8 @@ struct SessionMaker {
     let week: Int
     let day: Day
     /// Only for the race and for how long a run takes. `nil` until a beginner's runs have shown it.
-    private let pace: Pace?
-    private let phase: Phase
+    let pace: Pace?
+    let phase: Phase
 
     init(plan: TrainingPlan, week: Int, day: Day) {
         self.plan = plan
@@ -18,16 +18,14 @@ struct SessionMaker {
     }
 
     private var settings: PlanSettings { plan.settings }
-    private var format: Formatter { plan.format }
-    private var walks: Bool { settings.plan == .runWalk }
+    var format: Formatter { plan.format }
     private var raceZone: Zone { .race(settings.distance) }
     /// "Zone 2, 132–145 bpm", or how it feels while the heart rates aren't known.
     private func text(_ zone: Zone, feel: String) -> String { zone.name + ", " + (plan.zones?.text(zone) ?? feel) }
-    private var easy: String { text(.easy, feel: "chatty effort") }
+    var easy: String { text(.easy, feel: "chatty effort") }
     private var raceEffort: String { text(raceZone, feel: "controlled effort") }
-    private var soft: String { walks ? "Run 4 min in zone 2, walk 1 min" : easy }
     /// Before and after the main part. The heart rate is on its way up or down then, so only the upper end counts.
-    private static let gentle = "Easy, no higher than zone 2"
+    static let gentle = "Easy, no higher than zone 2"
 
     func session(_ role: Role) -> Session? {
         switch role {
@@ -67,7 +65,7 @@ struct SessionMaker {
 
     private func minutes(_ km: Double, at pace: Double) -> Int { max(5, Int((km * pace / 300).rounded()) * 5) }
 
-    private func run(_ role: Role, _ title: String, _ badge: Badge, km: Double, zone: Zone?, target: String, goal: String, steps: [Step], shape: [Stretch], guide: Guide, watch: WatchWorkout) -> Session {
+    func run(_ role: Role, _ title: String, _ badge: Badge, km: Double, zone: Zone?, target: String, goal: String, steps: [Step], shape: [Stretch], guide: Guide, watch: WatchWorkout) -> Session {
         // Without a pace, an ordinary easy one says how long it takes.
         Session(id: id(role), day: day, plannedDay: day, role: role, activity: .run, title: title, badge: badge, km: km,
                 minutes: minutes(km, at: pace?.easyAverage ?? 450), zone: zone, target: target, goal: goal, steps: steps, shape: shape, guide: guide, watch: watch)
@@ -82,19 +80,21 @@ struct SessionMaker {
     // MARK: Runs
 
     func easyRun(_ role: Role, km: Double, title: String = "Easy run", goal: String = "Build endurance and stay relaxed") -> Session {
-        run(role, title, .easy, km: km, zone: .easy, target: soft, goal: goal,
-            steps: [Step(format.distance(km), soft)], shape: [Stretch(1, 0.4)], guide: .easy, watch: easyWatch(km))
+        if walks(role) { return runWalk(role, .easy, km: km, title: title, goal: goal, guide: .easy) }
+        return run(role, title, .easy, km: km, zone: .easy, target: easy, goal: goal,
+            steps: [Step(format.distance(km), easy)], shape: [Stretch(1, 0.4)], guide: .easy, watch: easyWatch(km))
     }
 
     private func longRun() -> Session {
         let km = longKm
+        if walks(.long) { return runWalk(.long, .long, km: km, title: "Long run", goal: "Go further, not faster", guide: .long) }
         // A long run that grows very fast is hard enough at an easy pace.
-        let quick = (phase == .build || phase == .peak) && (week - plan.steadyWeeks) % 2 == 1 && !walks && !plan.isAmbitious(week) && km > 14
+        let quick = (phase == .build || phase == .peak) && (week - plan.steadyWeeks) % 2 == 1 && !plan.isAmbitious(week) && km > 14
         let fast = quick ? (km / 3).rounded() : 0
         let steps = quick
-            ? [Step(format.distance(km - fast), soft), Step(format.distance(fast), raceEffort)]
-            : [Step(format.distance(km), soft)]
-        return run(.long, quick ? "Long run, quick finish" : "Long run", .long, km: km, zone: .easy, target: soft,
+            ? [Step(format.distance(km - fast), easy), Step(format.distance(fast), raceEffort)]
+            : [Step(format.distance(km), easy)]
+        return run(.long, quick ? "Long run, quick finish" : "Long run", .long, km: km, zone: .easy, target: easy,
                    goal: quick ? "Finish strong on tired legs" : "Go further, not faster",
                    steps: steps, shape: quick ? [Stretch(2, 0.4), Stretch(1, 0.68)] : [Stretch(1, 0.4)], guide: .long,
                    watch: easyWatch(km, fast: fast))
@@ -102,7 +102,7 @@ struct SessionMaker {
 
     private func quality() -> Session {
         let km = max(6, (rest * share(.quality)).rounded())
-        if walks { return easyRun(.quality, km: km, title: "Steady run-walk") }
+        if walks(.quality) { return runWalkQuality(km) }
         if phase == .base { return hills(km) }
 
         let long = phase == .peak
@@ -176,13 +176,6 @@ struct SessionMaker {
     private func around(_ pace: Double) -> ClosedRange<Double> { pace - 5 ... pace + 5 }
 
     private func easyWatch(_ km: Double, fast: Double = 0) -> WatchWorkout {
-        if walks {
-            let rounds = max(1, Int((km * (pace?.easyAverage ?? 450) / 300).rounded()))
-            return WatchWorkout(blocks: [.init(times: rounds, parts: [
-                .init(name: "Run", goal: .seconds(240), zone: .easy),
-                .init(name: "Walk", goal: .seconds(60), isRecovery: true),
-            ])])
-        }
         var parts = [WatchWorkout.Part(name: "Easy", goal: .km(km - fast), zone: .easy)]
         if fast > 0 { parts.append(.init(name: "Race effort", goal: .km(fast), zone: raceZone)) }
         return WatchWorkout(blocks: [.init(times: 1, parts: parts)])
