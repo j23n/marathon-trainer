@@ -19,7 +19,7 @@ public struct RacePlan: Sendable {
     public let pace: Double
     public let splits: [Split]
 
-    /// `nil` while a beginner still runs by feel.
+    /// `nil` until a beginner's runs have shown a pace.
     public init?(plan: TrainingPlan, on day: Day) {
         guard let paces = plan.pace(on: day) else { return nil }
         let km = plan.settings.distance.km

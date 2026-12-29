@@ -17,8 +17,10 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
     public var effort: Int?
     /// The planned session the watch started it from, when the watch knows.
     public var sessionID: String?
+    /// The parts of a run that show which pace goes with which heart rate. `nil` until they were looked for.
+    public var steady: [SteadyPart]?
 
-    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, calories: Double? = nil, elevation: Double? = nil, effort: Int? = nil, sessionID: String? = nil) {
+    public init(id: UUID, activity: Activity, day: Day, seconds: Double, km: Double? = nil, averagePulse: Double? = nil, peakPulse: Double? = nil, calories: Double? = nil, elevation: Double? = nil, effort: Int? = nil, sessionID: String? = nil, steady: [SteadyPart]? = nil) {
         self.id = id
         self.activity = activity
         self.day = day
@@ -30,6 +32,7 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
         self.elevation = elevation
         self.effort = effort
         self.sessionID = sessionID
+        self.steady = steady
     }
 
     /// Seconds per km.
@@ -44,6 +47,7 @@ public struct RecordedWorkout: Codable, Hashable, Sendable, Identifiable {
         made.peakPulse = peakPulse ?? old.peakPulse
         made.calories = calories ?? old.calories
         made.elevation = elevation ?? old.elevation
+        made.steady = steady ?? old.steady
         return made
     }
 }
@@ -96,6 +100,8 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var rebuilds: [Int: Rebuild] = [:]
     /// Weeks whose Monday would have moved the target pace, but the person kept the old one.
     public var keptPaces: Set<Int> = []
+    /// The heart rate zones in Apple Health when it was last read.
+    public var zones: HeartZones?
     public init() {}
 
     public init(from decoder: any Decoder) throws {
@@ -114,6 +120,8 @@ public struct TrainingLog: Codable, Hashable, Sendable {
         rebuilds = try box.decodeIfPresent([Int: Rebuild].self, forKey: .rebuilds) ?? [:]
         // Nor do files from before the target pace moved by itself.
         keptPaces = try box.decodeIfPresent(Set<Int>.self, forKey: .keptPaces) ?? []
+        // Nor do files from before the training went by heart rate.
+        zones = try box.decodeIfPresent(HeartZones.self, forKey: .zones)
     }
 
     /// How hard a session was, from Apple Health or else from the person.
@@ -140,6 +148,10 @@ public struct TrainingLog: Codable, Hashable, Sendable {
 
     public func feeling(on day: Day) -> Feeling { feelings[day.number] ?? .good }
 
+    func runs(from: Day, before end: Day) -> [RecordedWorkout] {
+        workouts.values.filter { $0.activity == .run && $0.day >= from && $0.day < end }
+    }
+
     /// The longest run between two days, in km. A run ticked off by hand counts as planned.
     func longestKm(from: Day, through: Day) -> Double {
         let recorded = workouts.values.filter { $0.activity == .run && $0.day >= from && $0.day <= through }.compactMap(\.km)
@@ -162,10 +174,12 @@ public struct Baseline: Sendable, Equatable {
     /// The distance of each of the last eight weeks, oldest first.
     public let weeks: [Double]
     /// Seconds per km of a typical run, or `nil` when no run was long enough to tell.
-    public let easyPace: Double?
+    private let usualPace: Double?
+    /// What the heart rates of the runs say. `nil` without zones or without steady running in them.
+    private let fitness: Fitness?
 
     /// - Parameter workouts: the last eight weeks.
-    public init?(_ workouts: [RecordedWorkout], today: Day) {
+    public init?(_ workouts: [RecordedWorkout], zones: HeartZones? = nil, today: Day) {
         let runs = workouts.filter { $0.activity == .run && $0.day > today - 56 && $0.day <= today && ($0.km ?? 0) > 0 }
         guard let first = runs.map(\.day).min() else { return nil }
         // Someone who started three weeks ago is averaged over three weeks.
@@ -175,8 +189,15 @@ public struct Baseline: Sendable, Equatable {
         var weeks = [Double](repeating: 0, count: 8)
         for run in runs { weeks[7 - (today - run.day) / 7] += run.km ?? 0 }
         self.weeks = weeks
-        // Most runs are easy ones, so the one in the middle is too.
+        // Many people run their easy runs too fast. Their heart rate shows what easy is.
+        fitness = zones.flatMap { ZoneCalibration(runs, zones: $0).fitness(for: .full) }
+        // Without it, most runs are easy ones, so the one in the middle is too.
         let paces = runs.filter { ($0.km ?? 0) >= 2 }.compactMap(\.pace).sorted()
-        easyPace = paces.isEmpty ? nil : paces[paces.count / 2]
+        usualPace = paces.isEmpty ? nil : paces[paces.count / 2]
+    }
+
+    /// Seconds per km of an easy run, or `nil` when no run was long enough to tell.
+    public func easyPace(for distance: RaceDistance) -> Double? {
+        fitness.map { Pace($0, for: distance).easyAverage } ?? usualPace
     }
 }
