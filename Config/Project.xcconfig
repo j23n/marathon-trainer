@@ -4,7 +4,7 @@
 DEVELOPMENT_TEAM =
 APP_BUNDLE_IDENTIFIER = com.j23n.marathontrainer
 
-// The app's working title. It shows on the Home Screen.
-TRAINER_NAME = Marathon Trainer
+// The app's name. It shows on the Home Screen.
+TRAINER_NAME = Eddie
 
 #include? "../Signing.xcconfig"

@@ -4,7 +4,7 @@ import TrainerCore
 /// The trainer's face. To swap the animal, replace the pictures in Shared.xcassets/Mascot, one for each
 /// `Mood` plus `face`, and change these three lines. Nothing else in the app names it.
 enum Mascot {
-    static let name = "Tempo"
+    static let name = "Eddie"
     static let animal = "hare"
     static let greeting = "Hi, I’m \(name), your trainer."
 

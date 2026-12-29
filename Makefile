@@ -1,4 +1,4 @@
-# Marathon Trainer: every command a contributor, an agent and CI run (j23n/apple-ci, README.md).
+# Eddie: every command a contributor, an agent and CI run (j23n/apple-ci, README.md).
 # The settings, the shared rules (.apple-ci/apple.mk, a copy of apple-ci's make/apple.mk), then
 # test, ci-linux and ci-macos.
 

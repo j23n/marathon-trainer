@@ -1,8 +1,8 @@
-# Marathon Trainer
+# Eddie
 
 A personal trainer for a half marathon or marathon, for iPhone. It plans the runs up to race day, with days for strength, core and yoga. You train by heart rate zones, and it estimates your finish time from your runs. It adjusts to how you feel, how much you really run and how fast. It reads finished workouts with their effort, calories and elevation from Apple Health, sends runs to Apple's Workout app on the Watch, reminds you each day, and has widgets for the Home and Lock Screen.
 
-The name, and Tempo the hare, are working titles.
+Eddie is the name of both the app and its trainer, a hare. The Xcode project and its targets are called `MarathonTrainer`. The bundle ID stays `com.j23n.marathontrainer`, because a new one would make a new app, without the plans and backups people already have.
 
 ## Build
 

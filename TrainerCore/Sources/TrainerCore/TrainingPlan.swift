@@ -227,7 +227,7 @@ public struct TrainingPlan: Sendable {
         return days
     }
 
-    /// What Tempo says about a mix.
+    /// What the trainer says about a mix.
     public func advice(_ mix: Mix) -> String {
         let free = slots(mix).filter(\.isEmpty).count
         if free == 0 { return "That leaves no full rest day. It is your call, but I would drop one core or yoga session." }
