@@ -16,7 +16,7 @@ public struct Trainer: Sendable {
         self.today = today
         let start = TrainingPlan(settings)
         let tracker = TargetTracker(settings, log: log, plan: start, today: today)
-        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks, rebuilds: log.rebuilds, paceSteps: tracker.steps)
+        plan = TrainingPlan(settings, easierWeeks: log.easierWeeks, rebuilds: log.rebuilds, paceSteps: tracker.steps, zones: log.zones)
         targetMoves = tracker.moves
     }
 

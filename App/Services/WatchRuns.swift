@@ -71,10 +71,14 @@ nonisolated struct WatchRuns: Sendable {
         case let .seconds(seconds): .time(seconds, .seconds)
         }
         var step = WorkoutStep(goal: goal, displayName: part.name)
-        if let pace = part.pace {
-            let alert = SpeedRangeAlert.speed(1000 / pace.upperBound ... 1000 / pace.lowerBound, unit: .metersPerSecond, metric: .current)
-            if CustomWorkout.supportsAlert(alert, activity: .running, location: .outdoor) { step.alert = alert }
+        let alert: (any WorkoutAlert)? = if let zone = part.zone {
+            HeartRateZoneAlert(zone: zone.rawValue)
+        } else if let pace = part.pace {
+            SpeedRangeAlert.speed(1000 / pace.upperBound ... 1000 / pace.lowerBound, unit: .metersPerSecond, metric: .current)
+        } else {
+            nil
         }
+        if let alert, CustomWorkout.supportsAlert(alert, activity: .running, location: .outdoor) { step.alert = alert }
         return step
     }
 }

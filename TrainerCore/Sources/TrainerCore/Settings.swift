@@ -97,7 +97,7 @@ extension Array {
 public struct PaceChoice: Codable, Hashable, Sendable {
     public var easy: Double
     public var target: Double
-    /// Beginners run by feel, until their runs say how fast they are.
+    /// Beginners have no finish estimate, until their runs say how fast they are.
     public var isBeginner = false
 
     public init(easy: Double, target: Double, isBeginner: Bool = false) {

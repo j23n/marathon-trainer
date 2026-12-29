@@ -30,12 +30,13 @@ public struct Fitness: Hashable, Sendable {
     func slowed(by share: Double) -> Fitness { Fitness(seconds: seconds * share) }
 }
 
-/// The training paces and the finish estimate, in seconds per km and seconds.
+/// The paces to expect at each effort and the finish estimate, in seconds per km and seconds.
 public struct Pace: Sendable, Hashable {
     public let easy: ClosedRange<Double>
     public let goal: Double
+    /// In the middle of zone 3, which is close to marathon pace for either distance.
+    public let steady: Double
     public let threshold: Double
-    public let interval: Double
     /// Ambitious, realistic, cautious, as far apart as at the start of a plan.
     public let finish: [Double]
 
@@ -47,7 +48,7 @@ public struct Pace: Sendable, Hashable {
             ? [formula + 168, formula + Self.marathonExtra(distance), formula + 1187]
             : [formula * 0.98, formula, formula * 1.03]
         goal = finish[1] / distance.km
-        interval = fitness.time(over: 5) / 5
+        steady = (fitness.time(over: RaceDistance.full.km) + Self.marathonExtra(.full)) / RaceDistance.full.km
         threshold = 3600 / (10 * pow(3600 / fitness.seconds, 1 / 1.07))
         let middle = goal + Self.easyExtra(distance)
         easy = middle - 22.5 ... middle + 22.5

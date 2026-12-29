@@ -70,7 +70,7 @@ extension Trainer {
         if let pace = then.pace.map({ format.pace($0.goal) }) {
             body = switch then.targetMove(after: week) {
             case nil: "Your target stays at \(pace)."
-            case let move? where move.from == nil: "Your paces are ready. Your target is \(pace)."
+            case let move? where move.from == nil: "Your finish estimate is ready. Your target is \(pace)."
             default: "Your target moved to \(pace)."
             }
         }

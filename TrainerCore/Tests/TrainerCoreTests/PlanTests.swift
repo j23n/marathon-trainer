@@ -41,7 +41,7 @@ struct PaceTests {
                 let pace = Pace(Fitness(goal: goal, for: distance), for: distance)
                 #expect(abs(pace.goal - goal) < 0.001)
                 #expect(abs(Pace(Fitness(easy: pace.easyAverage, for: distance), for: distance).goal - goal) < 0.001)
-                #expect(pace.interval < pace.threshold && pace.threshold < pace.goal && pace.goal < pace.easy.lowerBound)
+                #expect(pace.threshold < pace.steady && pace.threshold < pace.goal && pace.steady < pace.easy.lowerBound && pace.goal < pace.easy.lowerBound)
             }
         }
     }
@@ -284,14 +284,12 @@ struct PlanTests {
         }
     }
 
-    @Test func beginnersRunByFeel() {
+    @Test func beginnersHaveNoEstimate() {
         for distance in RaceDistance.allCases { for kind in PlanKind.allCases {
             let plan = TrainingPlan(settings { $0.distance = distance; $0.plan = kind; $0.setPace(PaceChoice(easy: 450, target: 410, isBeginner: true), from: nil) })
             #expect(plan.pace(on: plan.raceDay) == nil)
             #expect(RacePlan(plan: plan, on: plan.raceDay) == nil)
             for run in (0 ..< plan.weekCount).flatMap({ plan.week($0).joined() }) where run.activity == .run {
-                let words = [run.target ?? ""] + run.steps.map(\.detail)
-                #expect(words.allSatisfy { !$0.contains("/km") && !$0.isEmpty }, "\(run.title): \(words)")
                 #expect(run.watch?.blocks.flatMap(\.parts).allSatisfy { $0.pace == nil } == true)
             }
         } }

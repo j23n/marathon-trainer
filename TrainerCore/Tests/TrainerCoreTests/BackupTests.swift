@@ -13,11 +13,12 @@ struct BackupTests {
     @Test func nothingAboutTheBodyIsInIt() throws {
         var log = TrainingLog()
         log.feelings[start.number] = .pain
-        let run = RecordedWorkout(id: UUID(), activity: .run, day: start, seconds: 1801, km: 5.25, averagePulse: 143, peakPulse: 171, calories: 417, elevation: 63, effort: 9)
+        let run = RecordedWorkout(id: UUID(), activity: .run, day: start, seconds: 1801, km: 5.25, averagePulse: 143, peakPulse: 171, calories: 417, elevation: 63, effort: 9, steady: [SteadyPart(beats: 141, seconds: 180, km: 0.5)])
         log.workouts[run.id] = run
+        log.zones = HeartZones(starts: [131, 145, 158, 171])
         let data = try JSONEncoder().encode(Backup(of: UUID(), settings, log: log, saved: .now))
         let text = String(decoding: data, as: UTF8.self)
-        for secret in ["Alex", "pain", "effort", "averagePulse", "peakPulse", "calories", "elevation", "5.25"] { #expect(!text.contains(secret), "\(secret)") }
+        for secret in ["Alex", "pain", "effort", "averagePulse", "peakPulse", "calories", "elevation", "5.25", "zones", "131", "steady", "beats"] { #expect(!text.contains(secret), "\(secret)") }
     }
 
     @Test func aRebuiltPlanComesBackRebuilt() {
