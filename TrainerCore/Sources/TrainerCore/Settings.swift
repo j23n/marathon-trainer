@@ -19,7 +19,7 @@ public enum PlanKind: String, Codable, CaseIterable, Sendable {
     }
     public var summary: String {
         switch self {
-        case .runWalk: "Planned walk breaks from day one. Kind to joints and new runners."
+        case .runWalk: "Starts with walk breaks and grows into running without them. Kind to joints and new runners."
         case .finish: "Three runs that all count, with room left for strength and life."
         case .allRound: "Four runs plus a proper strength and yoga routine."
         case .time: "Five runs with two harder ones. For runners already used to the load."

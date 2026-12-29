@@ -1,25 +1,32 @@
 import Foundation
 
-/// The runs of the run-walk plan. Every run has planned walk breaks, and the running between them gets longer as the
-/// distance grows.
+/// The first runs of the run-walk plan, which is where someone starts and not how they race. The running between the
+/// walk breaks gets longer until there are none left. From then on the runs are the same as in the other plans.
 extension SessionMaker {
     /// Seconds per km of a brisk walk.
     private static let walkPace = 630.0
 
     private var runningPace: Double { pace?.easyAverage ?? 450 }
 
-    /// Minutes of easy running before each minute of walking. Long runs gain them more slowly, because their distance
-    /// grows too.
-    private func runMinutes(_ role: Role) -> Int {
-        let grown = max(0, min(week, plan.buildUp - 1) - plan.steadyWeeks)
-        return role == .long ? min(8, 4 + grown / 3) : min(10, 4 + grown / 2)
-    }
+    /// Minutes of easy running before each minute of walking, from the first week to the last one with walk breaks.
+    private static let ladder = [4, 5, 6, 8, 10, 12, 15, 20]
+
+    /// How many weeks a run has walk breaks. The long run keeps them for longer, because its distance grows too. They
+    /// are gone by the taper, also in a short plan.
+    private func walkingWeeks(_ role: Role) -> Int { min(role == .long ? 12 : 8, plan.buildUp) }
+
+    /// Whether a run still has walk breaks this week.
+    func walks(_ role: Role) -> Bool { plan.settings.plan == .runWalk && week < walkingWeeks(role) }
+
+    private func runMinutes(_ role: Role) -> Int { Self.ladder[min(Self.ladder.count - 1, week * Self.ladder.count / walkingWeeks(role))] }
 
     /// The distance of one stretch of running and the walk after it.
     private func roundKm(run: Int, at pace: Double, walk: Int) -> Double { Double(run) * 60 / pace + Double(walk) * 60 / Self.walkPace }
 
-    private func easyText(_ role: Role) -> String {
-        "Run \(runMinutes(role)) min, walk 1 min, " + (pace == nil ? "easy effort" : "\(easyPace) while running")
+    /// A stretch too short for a walk break is a plain easy run.
+    private func easyText(_ role: Role, km: Double) -> String {
+        if km < roundKm(run: runMinutes(role), at: runningPace, walk: 1) { return easyPace }
+        return "Run \(runMinutes(role)) min, walk 1 min, " + (pace == nil ? "easy effort" : "\(easyPace) while running")
     }
 
     /// Whole rounds of running and walking, then a shorter run for what's left of the distance.
@@ -44,7 +51,7 @@ extension SessionMaker {
     }
 
     func runWalk(_ role: Role, _ badge: Badge, km: Double, title: String, goal: String, guide: Guide) -> Session {
-        let text = easyText(role), watch = WatchWorkout(blocks: easyBlocks(role, km: km))
+        let text = easyText(role, km: km), watch = WatchWorkout(blocks: easyBlocks(role, km: km))
         return timed(run(role, title, badge, km: km, target: text, goal: goal, steps: [Step(format.distance(km), text)],
                          shape: [Stretch(1, 0.4)], guide: guide, watch: watch), watch)
     }
@@ -56,7 +63,7 @@ extension SessionMaker {
 
     private func runWalkHills(_ km: Double) -> Session {
         // Six short climbs and the way back down are about 1 km.
-        let warmup = 2.0, finish = km - warmup - 1, easy = easyText(.quality)
+        let warmup = 2.0, finish = km - warmup - 1
         let watch = WatchWorkout(blocks: easyBlocks(.quality, km: warmup) + [
             .init(times: 6, parts: [
                 .init(name: "Uphill", goal: .seconds(30)),
@@ -64,27 +71,27 @@ extension SessionMaker {
             ]),
         ] + easyBlocks(.quality, km: finish))
         return timed(run(.quality, "Short hills", .hills, km: km, target: "6 × 30 s uphill, brisk but smooth", goal: "Build strong legs",
-                         steps: [Step("Warm-up " + format.distance(warmup), easy), Step("6 × 30 s uphill", "Brisk effort, walk back down"),
-                                 Step("Easy to finish", easy)],
+                         steps: [Step("Warm-up " + format.distance(warmup), easyText(.quality, km: warmup)), Step("6 × 30 s uphill", "Brisk effort, walk back down"),
+                                 Step("Easy to finish", easyText(.quality, km: finish))],
                          shape: [Stretch(4, 0.34)] + (0 ..< 6).flatMap { _ in [Stretch(1, 0.68), Stretch(1, 0.2)] } + [Stretch(4, 0.34)],
                          guide: .goal, watch: watch), watch)
     }
 
     private func runWalkGoalPace(_ km: Double) -> Session {
-        let minutes = phase == .peak ? 5 : 3, walk = 2, warmup = 2.0, easy = easyText(.quality)
+        let minutes = phase == .peak ? 5 : 3, walk = 2, warmup = 2.0
         // Without a pace, a little faster than an ordinary easy one.
         let round = roundKm(run: minutes, at: pace?.goal ?? 420, walk: walk)
-        let count = max(2, min(phase == .peak ? 6 : 8, Int((km - warmup - 1) / round)))
+        let count = max(2, min(phase == .peak ? 6 : 8, Int((km - warmup - 1) / round))), finish = km - warmup - Double(count) * round
         let watch = WatchWorkout(blocks: easyBlocks(.quality, km: warmup) + [
             .init(times: count, parts: [
                 .init(name: pace == nil ? "Faster" : "Goal pace", goal: .seconds(Double(minutes) * 60), pace: pace.map { around($0.goal) }),
                 .init(name: "Walk", goal: .seconds(Double(walk) * 60), isRecovery: true),
             ]),
-        ] + easyBlocks(.quality, km: km - warmup - Double(count) * round))
+        ] + easyBlocks(.quality, km: finish))
         return timed(run(.quality, "\(count) × \(minutes) min " + (pace == nil ? "a little faster" : "at goal pace"), .goal, km: km,
                          target: goalText + ", then \(walk) min walk", goal: pace == nil ? "Find a rhythm you can hold" : "Get to know your race pace",
-                         steps: [Step("Warm-up " + format.distance(warmup), easy), Step("\(count) × \(minutes) min", goalText),
-                                 Step("Walk between them", "\(walk) min"), Step("Easy to finish", easy)],
+                         steps: [Step("Warm-up " + format.distance(warmup), easyText(.quality, km: warmup)), Step("\(count) × \(minutes) min", goalText),
+                                 Step("Walk between them", "\(walk) min"), Step("Easy to finish", easyText(.quality, km: finish))],
                          shape: [Stretch(3, 0.34)] + (0 ..< count).flatMap { _ in [Stretch(2, 0.62), Stretch(1, 0.2)] } + [Stretch(2, 0.34)],
                          guide: .goal, watch: watch), watch)
     }

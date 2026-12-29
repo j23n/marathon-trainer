@@ -302,39 +302,57 @@ struct PlanTests {
         TrainingPlan(settings { $0.distance = .half; $0.plan = .runWalk; $0.weeklyKm = 10; change(&$0) })
     }
 
+    private func run(_ role: Role, in week: Int, of plan: TrainingPlan) -> Session? { plan.week(week).joined().first { $0.role == role } }
+
+    /// Whether a run has planned walk breaks. Walking back down a hill isn't one.
+    private func hasWalkBreaks(_ run: Session) -> Bool {
+        run.steps.contains { $0.detail.contains("walk 1 min") || $0.name.contains("Walk") } || run.watch?.blocks.flatMap(\.parts).contains { $0.name == "Walk" } == true
+    }
+
     @Test func runWalkRunsDifferWithinAWeek() {
         let plan = runWalk()
         for week in 0 ..< plan.weekCount - 1 {
-            let runs = plan.week(week).joined().filter { $0.activity == .run }
-            guard let quality = runs.first(where: { $0.role == .quality }), let easy = runs.first(where: { $0.role == .easy }) else {
+            guard let quality = run(.quality, in: week, of: plan), let easy = run(.easy, in: week, of: plan) else {
                 Issue.record("Week \(week) lacks a run"); continue
             }
             #expect(quality.steps.count > 1 && easy.steps.count == 1)
             #expect(quality.watch?.blocks != easy.watch?.blocks)
-            #expect(plan.phase(week) == .base ? quality.badge == .hills : quality.title.hasSuffix("min at goal pace"), "\(quality.title)")
         }
     }
 
-    @Test func walkBreaksGetFurtherApart() {
+    @Test func walkBreaksGetFurtherApartUntilTheyAreGone() {
         let plan = runWalk()
-        func running(_ role: Role) -> [Double] {
-            (0 ..< plan.weekCount - 1).compactMap { week in
-                guard case let .seconds(time) = plan.week(week).joined().first(where: { $0.role == role })?.watch?.blocks.first?.parts.first?.goal else { return nil }
-                return time / 60
+        for (role, weeks) in [(Role.easy, 8), (.long, 12)] {
+            var minutes: [Double] = []
+            for week in 0 ..< plan.weekCount - 1 {
+                guard let run = run(role, in: week, of: plan) else { Issue.record("Week \(week) lacks a run"); continue }
+                #expect(hasWalkBreaks(run) == (week < weeks), "\(role) week \(week)")
+                if week < weeks, case let .seconds(time) = run.watch?.blocks.first?.parts.first?.goal { minutes.append(time / 60) }
             }
+            #expect(minutes.count == weeks && minutes.first == 4 && minutes.last == 20, "\(minutes)")
+            #expect(minutes == minutes.sorted())
         }
-        for role in [Role.easy, .long] {
-            let minutes = running(role)
-            #expect(minutes.count == plan.weekCount - 1)
-            #expect(minutes.first == 4 && (minutes.last ?? 0) >= 7, "\(minutes)")
-            #expect(zip(minutes, minutes.dropFirst()).allSatisfy { 0 ... 1 ~= $1 - $0 }, "\(minutes)")
-        }
+    }
+
+    /// Run-walk is where someone starts. By the taper it's the same as the other plan with three runs.
+    @Test func noPlanWalksInTheTaperOrTheRace() {
+        for distance in RaceDistance.allCases { for weeks in 4 ... 40 { for isBeginner in [false, true] {
+            func plan(_ kind: PlanKind) -> TrainingPlan {
+                runWalk { $0.distance = distance; $0.plan = kind; $0.raceDay = $0.firstDay + weeks * 7 - 1; $0.setPace(PaceChoice(easy: 430, target: 365, isBeginner: isBeginner), from: nil) }
+            }
+            let walking = plan(.runWalk), running = plan(.finish)
+            for week in walking.buildUp ..< walking.weekCount {
+                let runs = walking.week(week).joined().filter { $0.activity == .run }
+                #expect(!runs.contains(where: hasWalkBreaks), "\(distance) \(weeks) weeks, week \(week)")
+                #expect(Set(runs.map(\.badge)) == Set(running.week(week).joined().filter { $0.activity == .run }.map(\.badge)))
+            }
+        } } }
     }
 
     @Test func runWalkWorkoutsCoverTheirDistance() {
         for distance in RaceDistance.allCases { for weekly in [10.0, 25, 40] {
             let plan = runWalk { $0.distance = distance; $0.weeklyKm = weekly }
-            for run in (0 ..< plan.weekCount - 1).flatMap({ plan.week($0).joined() }) where run.activity == .run {
+            for run in (0 ..< plan.weekCount - 1).flatMap({ plan.week($0).joined() }) where run.activity == .run && hasWalkBreaks(run) {
                 var km = 0.0, seconds = 0.0
                 for block in run.watch?.blocks ?? [] { for part in block.parts {
                     guard case let .seconds(time) = part.goal else { Issue.record("\(run.title) has a part without a time"); continue }

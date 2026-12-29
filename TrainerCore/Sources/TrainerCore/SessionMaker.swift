@@ -19,7 +19,6 @@ struct SessionMaker {
 
     private var settings: PlanSettings { plan.settings }
     var format: Formatter { plan.format }
-    private var walks: Bool { settings.plan == .runWalk }
     var easyPace: String { pace.map { format.pace($0.easy) } ?? "Easy effort" }
     var goalText: String { pace.map { "Goal pace, " + format.pace($0.goal) } ?? "A little faster than easy" }
     private var soft: String {
@@ -79,14 +78,14 @@ struct SessionMaker {
     // MARK: Runs
 
     func easyRun(_ role: Role, km: Double, title: String = "Easy run", goal: String = "Build endurance and stay relaxed") -> Session {
-        if walks { return runWalk(role, .easy, km: km, title: title, goal: goal, guide: .easy) }
+        if walks(role) { return runWalk(role, .easy, km: km, title: title, goal: goal, guide: .easy) }
         return run(role, title, .easy, km: km, target: soft, goal: goal,
             steps: [Step(format.distance(km), soft)], shape: [Stretch(1, 0.4)], guide: .easy, watch: easyWatch(km))
     }
 
     private func longRun() -> Session {
         let km = longKm
-        if walks { return runWalk(.long, .long, km: km, title: "Long run", goal: "Go further, not faster", guide: .long) }
+        if walks(.long) { return runWalk(.long, .long, km: km, title: "Long run", goal: "Go further, not faster", guide: .long) }
         // A long run that grows very fast is hard enough at an easy pace.
         let quick = (phase == .build || phase == .peak) && (week - plan.steadyWeeks) % 2 == 1 && !plan.isAmbitious(week) && km > 14
         let fast = quick ? (km / 3).rounded() : 0
@@ -101,7 +100,7 @@ struct SessionMaker {
 
     private func quality() -> Session {
         let km = max(6, (rest * share(.quality)).rounded())
-        if walks { return runWalkQuality(km) }
+        if walks(.quality) { return runWalkQuality(km) }
         if phase == .base { return hills(km) }
 
         let long = phase == .peak
