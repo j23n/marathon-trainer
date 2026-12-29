@@ -196,7 +196,7 @@ struct SetupView: View {
             Text("With Apple Health connected, your plan begins at your real fitness, and finished workouts tick themselves off.").foregroundStyle(Theme.soft)
             VStack(alignment: .leading, spacing: 8) {
                 Text("I read").font(.headline)
-                Text("Workouts with their distance, elevation, calories and effort, heart rate, resting heart rate, and sleep.").font(.subheadline).foregroundStyle(Theme.soft)
+                Text("Workouts with their distance, elevation, calories and effort, heart rate, heart rate zones, resting heart rate, and sleep.").font(.subheadline).foregroundStyle(Theme.soft)
                 Text("I never save anything to Apple Health.").font(.subheadline.weight(.semibold))
             }
             .card()
@@ -242,7 +242,7 @@ struct SetupView: View {
         .shadow(color: Color(hex: 0x0B3B2C).opacity(0.07), radius: 10, y: 5)
         HStack(spacing: 12) {
             fact(.long, plan.format.distance(baseline.longestKm), "Longest run")
-            if let pace = baseline.easyPace { fact(.easy, plan.format.pace(pace), "Easy pace") }
+            if let pace = baseline.easyPace(for: draft.distance) { fact(.easy, plan.format.pace(pace), "Easy pace") }
         }
     }
 
@@ -258,7 +258,7 @@ struct SetupView: View {
 
     private func use(_ baseline: Baseline) {
         draft.weeklyKm = min(90, max(10, (baseline.weeklyKm / 5).rounded() * 5))
-        guard let pace = baseline.easyPace else { return }
+        guard let pace = baseline.easyPace(for: draft.distance) else { return }
         let easy = plan.format.stepped(min(660, max(240, pace)), by: 0)
         draft.setPace(PaceChoice(easy: easy, target: realistic(easy)), from: nil)
     }
@@ -356,7 +356,7 @@ struct SetupView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        if let pace = plan.pace(on: plan.start) { PaceLadder(format: plan.format, pace: pace) }
+        ZoneCard(format: plan.format, lines: ZoneLine.all(for: draft.distance, zones: model.zones, pace: plan.pace(on: plan.start)))
         RoadCard(plan: plan)
         Text("This plan is general advice, not medical advice. If you have a health condition or have not exercised for a while, see a doctor before you start.")
             .font(.footnote).foregroundStyle(Theme.faint)

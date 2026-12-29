@@ -5,7 +5,7 @@ import TrainerCore
 /// Made-up plans for pictures and checks. Launch with `-demo 57` to be on the 58th day of a plan, or `-setup`
 /// for an empty app, with `-backup` for one that finds a plan in iCloud.
 /// `-finished` shows the race's page on a day after it, and `-settings` opens the settings. `-step 2` starts the setup at its third page.
-/// `-beginner` makes it a plan by feel. `-ran 60` makes every run 60% of its planned distance. `-done` finishes the day's sessions too.
+/// `-beginner` makes it a plan without a target. `-ran 60` makes every run 60% of its planned distance. `-done` finishes the day's sessions too.
 /// Nothing is read from or written to Health, the Watch or reminders.
 enum Demo {
     static func model() -> AppModel? {
@@ -52,6 +52,7 @@ enum Demo {
         var share = 1.0
         if let index = arguments.firstIndex(of: "-ran"), index + 1 < arguments.count, let percent = Double(arguments[index + 1]) { share = percent / 100 }
         var log = TrainingLog()
+        log.zones = HeartZones(starts: [132, 146, 159, 172])
         for day in 0 ..< max(0, arguments.contains("-done") ? offset + 1 : offset) {
             // The plan follows the runs before each day, as it does in real life.
             let trainer = Trainer(settings, log: log, today: start + day)
@@ -61,10 +62,12 @@ enum Demo {
                 var done = Completion(session)
                 if let km = session.km.map({ $0 * share }), let aim = done.aim {
                     // A little faster every week, and much faster on the hard days.
-                    let easy = 400 - Double(day) * 0.35, isFast = [.goal, .threshold, .race].contains(session.badge)
+                    let easy = 400 - Double(day) * 0.35, isFast = [.threshold, .race].contains(session.badge)
                     let effort = min(10, max(1, aim + [0, 1, 0, -1][day % 4]))
-                    let run = RecordedWorkout(id: UUID(), activity: .run, day: start + day, seconds: km * (session.isRace ? 326 : isFast ? easy - 82 : easy), km: km + 0.1,
-                                              averagePulse: 144, peakPulse: 171, calories: km * 70, elevation: km * 5.3, effort: effort)
+                    let pace = session.isRace ? 326 : isFast ? easy - 82 : easy, beats = isFast ? 166.0 : 139
+                    let parts = [SteadyPart](repeating: SteadyPart(beats: beats, seconds: 180, km: 180 / pace), count: min(20, Int(km * pace / 180)))
+                    let run = RecordedWorkout(id: UUID(), activity: .run, day: start + day, seconds: km * pace, km: km + 0.1,
+                                              averagePulse: isFast ? 158 : 141, peakPulse: 171, calories: km * 70, elevation: km * 5.3, effort: effort, steady: parts)
                     log.workouts[run.id] = run
                     done.workoutID = run.id
                 } else if day % 9 != 4 {

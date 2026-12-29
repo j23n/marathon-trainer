@@ -188,39 +188,44 @@ struct TargetNote: View {
     }
 }
 
-/// The four training paces as steps, the fastest one highest.
-struct PaceLadder: View {
+/// The five heart rate zones, with what each is for and the pace that goes with it.
+struct ZoneCard: View {
     let format: TrainerCore.Formatter
-    let pace: Pace
+    let lines: [ZoneLine]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Your training paces").font(.headline)
-                Spacer()
-                Text("per " + format.unit.rawValue).font(.footnote).foregroundStyle(Theme.faint)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your training zones").font(.headline)
+            ForEach(lines) { line in
+                HStack(spacing: 12) {
+                    Text("\(line.zone.rawValue)").font(.headline).foregroundStyle(line.zone.rawValue > 2 ? .white : Theme.ink)
+                        .frame(width: 34, height: 34).background(Theme.heat(Double(line.zone.rawValue) / 5 - 0.1), in: .circle)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(line.beats ?? line.zone.name).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Text(line.use).font(.footnote).foregroundStyle(Theme.soft)
+                    }
+                    Spacer(minLength: 0)
+                    if let pace = line.pace {
+                        Text((line.isMeasured ? "" : "about ") + format.pace(pace)).font(.subheadline).fontWeight(line.isMeasured ? .semibold : .regular)
+                            .foregroundStyle(line.isMeasured ? Theme.ink : Theme.soft).monospacedDigit()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(line.zone.name), " + [line.beats, line.use, line.pace.map { (line.isMeasured ? "" : "about ") + format.pace($0) }].compactMap(\.self).joined(separator: ", "))
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                step("Easy, long", format.pace(pace.easy), .easy, 54)
-                step("Goal", format.pace(pace.goal), .goal, 78)
-                step("Threshold", format.pace(pace.threshold), .threshold, 100)
-                step("Intervals", format.pace(pace.interval), .intervals, 122)
-            }
+            Text(note).font(.footnote).foregroundStyle(Theme.faint)
         }
         .card()
     }
 
-    private func step(_ name: String, _ value: String, _ badge: Badge, _ height: CGFloat) -> some View {
-        VStack(spacing: 5) {
-            Text(value.replacingOccurrences(of: " /" + format.unit.rawValue, with: "")).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            RoundedRectangle(cornerRadius: 12).fill(badge.color).frame(height: height)
-                .overlay(alignment: .bottom) { BadgeView(badge: badge, size: 30).padding(.bottom, 6) }
-            Text(name).font(.caption).foregroundStyle(Theme.soft)
+    private var note: String {
+        guard lines.contains(where: { $0.beats != nil }) else {
+            if #available(iOS 27, *) { return "I could not read your zones from Apple Health. Your Watch still knows them and guides you by them." }
+            return "Your Watch knows your zones and guides you by them. From iOS 27 on, I can read them too and learn your pace in each."
         }
-        .frame(maxWidth: .infinity)
-        // Four steps have to fit side by side.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .combine)
+        let source = "The zones come from Apple Health."
+        if lines.contains(where: \.isMeasured) { return source + " The paces in bold are what you ran there in the last six weeks." }
+        return lines.contains { $0.pace != nil } ? source + " The paces are estimates until your runs show them." : source
     }
 }
 
