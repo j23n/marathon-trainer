@@ -8,7 +8,7 @@ struct TodayView: View {
     @State private var replans = false
 
     enum Sheet: Identifiable {
-        case review(String), settings, checkIn(Feeling?), doToday(Session, Trainer.BringForward)
+        case review(String), settings, checkIn(Feeling?), doToday(Session, Trainer.TodayOffer)
         var id: String {
             switch self {
             case let .review(id): "review" + id
@@ -112,6 +112,7 @@ struct TodayView: View {
                     .card()
                 }
                 if day == trainer.today {
+                    if !trainer.missed.isEmpty { MissedCard(trainer: trainer, open: { path.append($0.id) }, doToday: doToday) }
                     if let body = model.body, trainer.stage != .waiting { BodyCard(report: body, trainer: trainer) }
                     checkIn(trainer, day)
                 }
@@ -133,7 +134,7 @@ struct TodayView: View {
     }
 
     private func doToday(_ session: Session) {
-        if let offer = model.trainer?.bringForward(session) { sheet = .doToday(session, offer) }
+        if let offer = model.trainer?.offerToday(session) { sheet = .doToday(session, offer) }
     }
 
     private func greeting(_ trainer: Trainer, _ day: Day) -> String {
@@ -247,6 +248,7 @@ private struct HeroCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.title).font(.title2.weight(.semibold))
                     if let summary = session.summary(trainer.format) { Text(summary).font(.subheadline).foregroundStyle(Theme.soft) }
+                    if let moved = session.movedText { Text(moved).font(.footnote).foregroundStyle(Theme.faint) }
                 }
                 Spacer(minLength: 0)
                 if done != nil {
@@ -258,7 +260,7 @@ private struct HeroCard: View {
                 }
             }
             if session.activity == .run { run(done) } else { other(done) }
-            if trainer.bringForward(session) != nil { Button("Do this today", action: doToday).buttonStyle(.side) }
+            if trainer.offerToday(session) != nil { Button("Do this today", action: doToday).buttonStyle(.side) }
         }
         .card()
     }
@@ -286,7 +288,7 @@ private struct HeroCard: View {
         } else {
             Text("Do your own routine. Record it on your Watch, or tick it off here.").font(.callout)
             if session.day <= trainer.today { Button("Done") { withAnimation { model.finish(session) } }.buttonStyle(.main) }
-            if let day = trainer.broughtForward(session) { PutBackButton(session: session, day: day, today: trainer.today) }
+            if let day = trainer.movedFrom(session) { PutBackButton(session: session, day: day, today: trainer.today) }
         }
     }
 }
@@ -356,26 +358,57 @@ private struct SessionRow: View {
         let done = trainer.isDone(session), isRun = session.activity == .run
         VStack(spacing: 10) {
             HStack(spacing: 12) {
+                let label = SessionLabel(session: session, trainer: trainer)
                 if isRun { Button(action: open) { label }.buttonStyle(.plain) } else { label }
                 if done || session.day <= trainer.today {
                     CheckButton(session: session, isDone: done) { if isRun { rate() } }
-                } else if !isRun, trainer.bringForward(session) != nil {
+                } else if !isRun, trainer.offerToday(session) != nil {
                     Button("Do today", action: doToday).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
                 }
             }
             let figures = trainer.figures(for: session)
             if !figures.isEmpty { WorkoutFigures(figures: figures) }
-            if !isRun, let day = trainer.broughtForward(session) { PutBackButton(session: session, day: day, today: trainer.today) }
+            if !isRun, trainer.isMissed(session) { Button("Do this today", action: doToday).buttonStyle(.side) }
+            if !isRun, let day = trainer.movedFrom(session) { PutBackButton(session: session, day: day, today: trainer.today) }
         }
         .card(padding: 12)
     }
+}
 
-    private var label: some View {
+/// What was left open yesterday, to do it today after all. Only runs have a page of their own.
+private struct MissedCard: View {
+    let trainer: Trainer
+    let open: (Session) -> Void
+    let doToday: (Session) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Still open from yesterday").font(.headline)
+            ForEach(trainer.missed) { session in
+                HStack(spacing: 12) {
+                    let label = SessionLabel(session: session, trainer: trainer)
+                    if session.activity == .run { Button { open(session) } label: { label }.buttonStyle(.plain) } else { label }
+                    Button("Do today") { doToday(session) }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
+                        .accessibilityLabel("Do \(session.title) today")
+                }
+            }
+        }
+        .card(padding: 14)
+    }
+}
+
+/// A session's badge, name and length in a row.
+private struct SessionLabel: View {
+    let session: Session
+    let trainer: Trainer
+
+    var body: some View {
         HStack(spacing: 12) {
             BadgeView(badge: session.badge, size: 36)
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.title).font(.body.weight(.semibold))
                 if let summary = session.summary(trainer.format) { Text(summary).font(.footnote).foregroundStyle(Theme.faint) }
+                if let moved = session.movedText { Text(moved).font(.footnote).foregroundStyle(Theme.faint) }
             }
             Spacer(minLength: 0)
         }
@@ -510,12 +543,12 @@ struct CheckInSheet: View {
     }
 }
 
-/// Shows what changes when a later session is done today. Nothing changes until it's accepted.
+/// Shows what changes when a session of another day is done today. Nothing changes until it's accepted.
 struct DoTodaySheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let session: Session
-    let offer: Trainer.BringForward
+    let offer: Trainer.TodayOffer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -531,9 +564,11 @@ struct DoTodaySheet: View {
                     Text("Today").fontWeight(.semibold)
                     SessionLines(lines: offer.today).fontWeight(.semibold)
                 }
-                GridRow {
-                    Text(session.day - offer.move.to > 6 ? session.day.text(.short) : session.day.text(.weekday)).foregroundStyle(Theme.soft)
-                    SessionLines(lines: offer.after).foregroundStyle(Theme.soft)
+                if !offer.after.isEmpty {
+                    GridRow {
+                        Text(session.day - offer.move.to > 6 ? session.day.text(.short) : session.day.text(.weekday)).foregroundStyle(Theme.soft)
+                        SessionLines(lines: offer.after).foregroundStyle(Theme.soft)
+                    }
                 }
             }
             .font(.subheadline)

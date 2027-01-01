@@ -140,6 +140,11 @@ public struct Session: Identifiable, Hashable, Sendable {
     public var isRace = false
     public var watch: WatchWorkout?
 
+    /// "Planned for Tuesday", once it has moved
+    public var movedText: String? {
+        day == plannedDay ? nil : "Planned for " + plannedDay.text(abs(day - plannedDay) > 6 ? .full : .weekday)
+    }
+
     /// "Hills, 6 km", or just "Core"
     public func text(_ format: Formatter) -> String { title + (km.map { ", " + format.distance($0) } ?? "") }
     public func line(_ format: Formatter) -> Line { Line(badge: badge, text: text(format)) }

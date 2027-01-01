@@ -10,10 +10,10 @@ private func trainer(day: Int, _ log: TrainingLog = TrainingLog()) -> Trainer { 
 private extension Trainer {
     func roles(_ day: Int) -> [Role] { sessions(on: start + day).map(\.role) }
     func run(_ day: Int) -> Session { sessions(on: start + day).first { $0.activity == .run }! }
-    func offer(_ day: Int) -> BringForward? { bringForward(run(day)) }
+    func offer(_ day: Int) -> TodayOffer? { offerToday(run(day)) }
     mutating func bring(_ day: Int) {
         let session = run(day)
-        log.move(session.id, bringForward(session)!.move)
+        log.move(session.id, offerToday(session)!.move)
     }
     mutating func finish(_ session: Session) { log.completions[session.id] = Completion(session) }
     func later(_ day: Int) -> Trainer { trainer(day: day, log) }
@@ -150,8 +150,8 @@ struct MoveTests {
 
     @Test func notTheRaceAndNothingBehind() {
         let coach = trainer(day: 3)
-        #expect(coach.bringForward(coach.run(1)) == nil)
-        #expect(coach.bringForward(coach.sessions(on: coach.plan.raceDay)[0]) == nil)
+        #expect(coach.offerToday(coach.run(1)) == nil)
+        #expect(coach.offerToday(coach.sessions(on: coach.plan.raceDay)[0]) == nil)
     }
 
     @Test func theLastDaysBeforeTheRaceStayLight() {
@@ -161,7 +161,7 @@ struct MoveTests {
                 let coach = Trainer(settings { $0.raceDay = race }, log: TrainingLog(), today: race - left)
                 for ahead in 1 ..< left {
                     for session in coach.sessions(on: race - left + ahead) {
-                        guard let offer = coach.bringForward(session) else { continue }
+                        guard let offer = coach.offerToday(session) else { continue }
                         var next = coach
                         next.log.move(session.id, offer.move)
                         for day in 1 ... 6 {
@@ -200,5 +200,111 @@ struct MoveTests {
         #expect(try JSONDecoder().decode(TrainingLog.self, from: JSONSerialization.data(withJSONObject: file)) == log)
         log.move("0-1-q", Move(from: start + 1, to: start))
         #expect(try JSONDecoder().decode(TrainingLog.self, from: JSONEncoder().encode(log)) == log)
+    }
+}
+
+/// Tuesday's hills and Wednesday's strength, left open and done the day after.
+struct LateTests {
+    private func recorded(_ day: Int, _ activity: Activity = .run, km: Double? = nil, id: String? = nil) -> RecordedWorkout {
+        RecordedWorkout(id: UUID(), activity: activity, day: start + day, seconds: 2400, km: km, sessionID: id)
+    }
+
+    @Test func yesterdaysRunIsDoneToday() throws {
+        var coach = trainer(day: 2)
+        let hills = coach.run(1), ids = coach.ids, todays = coach.run(2)
+        #expect(coach.missed.contains(hills))
+        let offer = try #require(coach.offerToday(hills))
+        #expect(offer.move == Move(from: start + 1, to: start + 2))
+        #expect(offer.text.hasPrefix("A day late is fine."))
+        #expect(offer.caution == "That makes two runs today. I would do only one of them.")
+        coach.bring(1)
+        let moved = try #require(coach.session(id: hills.id))
+        #expect(moved.day == start + 2 && moved.movedText == "Planned for Tuesday")
+        #expect(coach.sessions(on: start + 2).contains(todays), "today's run stays")
+        #expect(!coach.isMissed(moved))
+        #expect(coach.movedFrom(moved) == start + 1)
+        #expect(coach.ids == ids)
+        #expect(coach.later(3).run(1).id == hills.id, "not done, it goes back")
+
+        coach.finish(moved)
+        let after = coach.later(3)
+        #expect(after.log.completions[hills.id]?.day == start + 2)
+        #expect(after.roles(2).contains(.quality) && !after.roles(1).contains(.quality))
+    }
+
+    @Test func aMissedRunStartedOnTheWatchCountsForToday() {
+        var coach = trainer(day: 2)
+        #expect(coach.take([recorded(2, km: 6, id: "0-1-q")]) == ["0-1-q"])
+        #expect(coach.log.completions["0-1-q"]?.day == start + 2)
+        #expect(coach.roles(2).contains(.quality) && !coach.roles(1).contains(.quality))
+        #expect(coach.roles(2).contains(.easy) && coach.log.completions["0-2-e"] == nil, "today's own run is still open")
+        // The iPhone can also hear of it days later.
+        var later = trainer(day: 5)
+        #expect(later.take([recorded(2, km: 6, id: "0-1-q")]) == ["0-1-q"])
+        #expect(later.log.completions["0-1-q"]?.day == start + 2)
+    }
+
+    @Test func aRunOnADayWithoutOneIsYesterdays() {
+        // Friday's steady run, on Saturday.
+        var coach = trainer(day: 5)
+        #expect(coach.take([recorded(5, km: 7)]) == ["0-4-g"])
+        #expect(coach.log.completions["0-4-g"]?.day == start + 5)
+        #expect(coach.restText(on: start + 4) == "Steady run moved to Saturday.")
+        // A short one isn't, and neither is one after a day where nothing was missed. Tuesday's hills are too long ago then.
+        var short = trainer(day: 5), other = trainer(day: 3)
+        #expect(short.take([recorded(5, km: 1)]).isEmpty)
+        other.finish(other.run(2))
+        #expect(other.take([recorded(3, km: 6)]).isEmpty)
+    }
+
+    @Test func todaysRunComesFirst() {
+        var coach = trainer(day: 2)
+        #expect(coach.take([recorded(2, km: 6)]) == [coach.run(2).id])
+        // Too short for today's run, it isn't yesterday's either.
+        var short = trainer(day: 2)
+        #expect(short.take([recorded(2, km: 1)]).isEmpty)
+        // Ticked off by hand before its recording arrived.
+        var ticked = trainer(day: 2)
+        ticked.finish(ticked.run(2))
+        #expect(ticked.take([recorded(2, km: 6)]).isEmpty)
+        ticked.attach()
+        #expect(ticked.log.completions["0-2-e"]?.workoutID != nil)
+    }
+
+    @Test func strengthIsDoneLateFromTheWatch() throws {
+        let day = try #require((0 ..< 6).first { trainer(day: $0).roles($0).contains(.strength) })
+        var coach = trainer(day: day + 1)
+        let session = try #require(coach.missed.first { $0.activity == .strength })
+        #expect(coach.take([recorded(day + 1, .strength)]) == [session.id])
+        #expect(coach.log.completions[session.id]?.day == start + day + 1)
+    }
+
+    @Test func noSecondStrengthCoreOrYoga() {
+        for day in 1 ..< 40 {
+            let coach = trainer(day: day), todays = coach.sessions(on: start + day).map(\.activity)
+            #expect(coach.missed.allSatisfy { $0.day == start + day - 1 && ($0.activity == .run || !todays.contains($0.activity)) })
+        }
+    }
+
+    @Test func onlyADayLate() {
+        #expect(trainer(day: 3).offerToday(trainer(day: 3).run(1)) == nil)
+        var done = trainer(day: 2)
+        done.finish(done.run(1))
+        #expect(!done.missed.contains { $0.activity == .run })
+    }
+
+    @Test func notWithPainNorRightBeforeTheRace() {
+        var sore = trainer(day: 2)
+        sore.log.feelings[start.number + 2] = .pain
+        #expect(sore.missed.isEmpty)
+        let race = trainer(day: 0).plan.raceDay - start
+        for left in 0 ... 6 { #expect(trainer(day: race - left).missed.isEmpty) }
+        #expect(!trainer(day: race - 7).missed.isEmpty)
+    }
+
+    @Test func anEasyRunWaitsBehindAKeyRun() {
+        // With five runs, Wednesday is easy and Thursday goal pace.
+        let coach = Trainer(settings { $0.plan = .time; $0.weeklyKm = 40 }, log: TrainingLog(), today: start + 3)
+        #expect(coach.offer(2)?.caution == "Steady run is today too, and it matters more. I would do only that one.")
     }
 }

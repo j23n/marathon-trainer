@@ -106,6 +106,9 @@ public struct Trainer: Sendable {
         if log.feeling(on: day) == .pain { return "No running or strength today. If the pain has not settled in two or three days, see a physio or doctor." }
         if day < plan.start { return today < plan.start ? "Until then, keep your current routine." : "Nothing was planned yet." }
         if day > plan.raceDay { return "The plan is finished. Walk, sleep and eat well this week." }
+        if day < today, let moved = plan.sessions(on: day).first(where: { (self.day(of: $0.id) ?? day) > day }), let to = self.day(of: moved.id) {
+            return "\(moved.title) moved to \(to.text(to - day > 6 ? .full : .weekday))."
+        }
         if day == plan.start { return "No training today. If you would rather begin right away, open a later session and do it today." }
         return "No training today. Your body adapts to the work while you rest, so this day is part of the plan."
     }
@@ -199,13 +202,16 @@ public struct Trainer: Sendable {
         let then = workout.day == today ? self : Trainer(settings, log: log, today: workout.day)
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
         let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
+        // With nothing else for it to be, it's yesterday's session a day late.
+        let waits = log.completions.values.contains { $0.workoutID == nil && $0.activity == workout.activity && $0.day == workout.day }
+        let late = waits ? [] : then.missed.filter { $0.activity == workout.activity }
         guard workout.activity == .run else {
             // Strength, core and yoga have no length of their own, but a few seconds were a mistake.
-            return workout.seconds >= 300 ? open.first : nil
+            return workout.seconds >= 300 ? open.first ?? late.first : nil
         }
         guard let km = workout.km else { return nil }
         // Running for the bus shouldn't count as the long run.
-        return open.first { km >= ($0.km ?? 0) * 0.5 }
+        return (open.isEmpty ? late : open).first { km >= ($0.km ?? 0) * 0.5 }
     }
 
     /// Gives runs that were ticked by hand the recording that arrived later.

@@ -162,9 +162,9 @@ final class AppModel {
 
     func setFeeling(_ feeling: Feeling, on day: Day) { change { _, log in log.feelings[day.number] = feeling } }
 
-    /// Brings a later session forward to today, and shows today.
+    /// Moves a later session, or one missed yesterday, to today, and shows today.
     func doToday(_ session: Session) {
-        guard let offer = trainer?.bringForward(session) else { return }
+        guard let offer = trainer?.offerToday(session) else { return }
         change { _, log in log.move(session.id, offer.move) }
         shownDay = today
     }
@@ -468,7 +468,8 @@ final class AppModel {
 
     func isOnWatch(_ session: Session) -> Bool {
         guard let trainer else { return false }
-        return canSend(session) && (trainer.settings.sendRunsToWatch || trainer.log.sent.contains(session.id))
+        // A run missed yesterday stays there, under its own day, so it can be started late without the iPhone.
+        return (canSend(session) || trainer.isMissed(session)) && (trainer.settings.sendRunsToWatch || trainer.log.sent.contains(session.id))
     }
 
     /// Rewrites reminders and Watch runs. Calls in quick succession end in one update with the latest plan.
@@ -482,7 +483,7 @@ final class AppModel {
             guard !Task.isCancelled, let trainer else { return }
             let time = Calendar.current.dateComponents([.hour, .minute], from: now)
             await notifications.replace(with: trainer.reminders(days: Notifications.days, minutes: (time.hour ?? 0) * 60 + (time.minute ?? 0)))
-            let runs = (0 ... 6).flatMap { trainer.sessions(on: today + $0) }.filter { $0.activity == .run && isOnWatch($0) && !trainer.isDone($0) }
+            let runs = (trainer.missed + (0 ... 6).flatMap { trainer.sessions(on: today + $0) }).filter { $0.activity == .run && isOnWatch($0) && !trainer.isDone($0) }
             let sent = await watch.update(runs, minutes: trainer.settings.reminders.morning)
             // Remembered for when the run comes back from Apple Health.
             if var next = self.trainer, !sent.isEmpty, sent.contains(where: { next.log.watchRuns[$0.key] != $0.value }) {

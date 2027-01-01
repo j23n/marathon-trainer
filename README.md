@@ -24,7 +24,7 @@ Once per Mac, install Xcode 27 or later and [XcodeGen](https://github.com/yonask
 
 - `TrainerCore`: the training logic, without any screens. The plan is computed from the settings and the log, never stored. Tests are in `TrainerCore/Tests`.
 - `TrainerCore/Sources/TrainerCore/RunWalk.swift`: the first weeks of the run-walk plan, until its runs have no walk breaks left.
-- `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, and what that does to the rest of the week.
+- `TrainerCore/Sources/TrainerCore/Moves.swift`: doing a later session today, or one from yesterday a day late, and what that does to the rest of the week.
 - `TrainerCore/Sources/TrainerCore/HeartZones.swift`: the heart rate zones, and what someone's runs say about their pace in each.
 - `TrainerCore/Sources/TrainerCore/TargetPace.swift`: how the target pace moves every Monday, and a beginner's first estimate.
 - `App/AppModel.swift`: every change goes through here. It saves, then updates reminders and the Watch.
@@ -64,6 +64,14 @@ People set how fast they run easily now and the pace they want to race at. The t
 
 The range around the finish estimate narrows in a straight line and is gone on race day. Beginners train by the same zones, and get their first estimate from their runs after two weeks.
 
+## A day late
+
+What was left open yesterday can still be done today, except in the last six days before the race and on a day with pain.
+
+- **In the app:** Today lists it with "Do today". Nothing else moves, and when today has a run too, the app advises doing only one.
+- **On the Watch:** a missed run stays in the Workout app for one more day, under the day it was planned for. Started there, it counts for the day it was done, without opening the iPhone.
+- **Any other recording:** one that fits no session of its own day counts as yesterday's, when that was missed and is of the same kind. This is how strength, core and yoga are done late from the Watch.
+
 ## The widgets
 
 After every change the app leaves a copy of the plan in an app group, and the widgets read it. It stays on the iPhone. Unsigned builds have no app group, so their widgets only ask to open the app.
@@ -80,7 +88,7 @@ Every change also goes to the person's iCloud, through Apple's key-value store. 
 
 Debug builds take launch arguments. They use a made-up plan and touch no Health, Watch or reminders.
 
-- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab. Add `-ran 60` to have run only 60% of each planned distance, and `-done` to have finished that day's sessions too.
+- `-demo 57`: day 58 of a plan. Add `-plan`, `-progress` or `-race` to open that tab. Add `-ran 60` to have run only 60% of each planned distance, and `-done` to have finished that day's sessions too, or `-missed` to have left the day before open.
 - `-demo -1`: the day before a plan starts, to bring its first sessions forward.
 - `-demo 119 -finished`: the page after the race.
 - `-beginner`: with `-demo`, a plan without a target. `-settings` opens the settings.

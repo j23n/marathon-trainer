@@ -94,7 +94,7 @@ public struct TrainingLog: Codable, Hashable, Sendable {
     public var answers: [Int: Bool] = [:]
     /// Which session each run on the watch belongs to.
     public var watchRuns: [UUID: String] = [:]
-    /// Sessions brought forward, by their id.
+    /// Sessions done on another day than planned, by their id.
     public var moves: [String: Move] = [:]
     /// Where the plan went on from what was really run, by the first week that changed.
     public var rebuilds: [Int: Rebuild] = [:]
