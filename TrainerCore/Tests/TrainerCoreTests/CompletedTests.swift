@@ -17,8 +17,8 @@ struct CompletedTests {
     }
 
     @Test func theNewestComesFirst() throws {
-        // The second week's Tuesday run, the first week's run and core, and a run that belongs to no session.
-        var made = coach(day: 8, [workout(.run, day: 1, seconds: 2400, km: 6.1, calories: 429, elevation: 32), workout(.run, day: 3, seconds: 1200, km: 3), workout(.run, day: 8, seconds: 2700, km: 7)])
+        // The second week's Tuesday run, the first week's run and core, and a run too short to belong to one.
+        var made = coach(day: 8, [workout(.run, day: 1, seconds: 2400, km: 6.1, calories: 429, elevation: 32), workout(.run, day: 3, seconds: 600, km: 1.5), workout(.run, day: 8, seconds: 2700, km: 7)])
         let core = try #require(made.sessions(on: start + 1).first { $0.activity == .core })
         made.log.completions[core.id] = Completion(core)
         let weeks = made.completedWeeks
@@ -40,7 +40,7 @@ struct CompletedTests {
     @Test func aSessionBeforeTheStartIsInTheFirstWeek() throws {
         var made = Trainer(settings(), log: TrainingLog(), today: start - 1)
         let run = try #require(made.sessions(on: start + 1).first)
-        let offer = try #require(made.bringForward(run))
+        let offer = try #require(made.offerToday(run))
         made.log.move(run.id, offer.move)
         let moved = try #require(made.session(id: run.id))
         made.log.completions[run.id] = Completion(moved)

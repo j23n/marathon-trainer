@@ -1,6 +1,6 @@
 import Foundation
 
-/// A session brought forward from a later day. The plan itself never changes, so without its move a session is back on its day.
+/// A session done on another day than planned: brought forward from a later one, or done late. The plan itself never changes, so without its move a session is back on its day.
 public struct Move: Codable, Hashable, Sendable {
     /// The day it was on, where what it swapped with goes.
     public var from: Day
@@ -70,37 +70,63 @@ extension Trainer {
         return swaps.first { holds($0.key, $0.value) }?.value.from ?? plan.day(of: id)
     }
 
-    /// A session that wasn't done on the day it was brought forward to goes back to its own day. So does one on a day with pain.
+    /// A session that wasn't done on the day it was moved to goes back to its own day. So does one on a day with pain.
     private func holds(_ id: String, _ move: Move) -> Bool {
         if let done = log.completions[id] { return done.day == move.to }
         return move.to >= today && log.feeling(on: move.to) != .pain
     }
 
-    /// The day an open session would go back to, when it was brought forward.
-    public func broughtForward(_ session: Session) -> Day? {
+    /// The day an open session would go back to, when it was moved.
+    public func movedFrom(_ session: Session) -> Day? {
         guard !isDone(session), let move = log.moves[session.id], holds(session.id, move) else { return nil }
         return move.from
     }
 
     // MARK: Doing a session today
 
-    /// What changes when a later session is done today. Nothing does until the person accepts.
-    public struct BringForward: Sendable, Equatable {
+    /// What changes when a session of another day is done today. Nothing does until the person accepts.
+    public struct TodayOffer: Sendable, Equatable {
         public let move: Move
         public let text: String
         /// A reason to think twice. The choice stays with the person.
         public let caution: String?
-        /// What today and the session's own day would hold.
+        /// What today would hold.
         public let today: [Line]
+        /// What the session's own day would hold. Empty when that day is over.
         public let after: [Line]
     }
 
-    /// `nil` when a session can't come forward: it's not ahead, it's the race, or pain rules today out.
-    public func bringForward(_ session: Session) -> BringForward? {
+    /// What was left open and can still be done today, the latest day first.
+    ///
+    /// A session can be caught up on through the day of the next planned run, so older ones never crowd out what's ahead.
+    /// The last days before the race stay light.
+    public var missed: [Session] {
+        guard plan.raceDay - today > 6, log.feeling(on: today) != .pain else { return [] }
+        var made: [Session] = [], since = Set(planned(on: today).map(\.activity))
+        // A second run is the person's choice, with a caution. Strength, core and yoga are over once the next one of their kind came.
+        for back in 1 ... 7 {
+            let day = today - back, all = planned(on: day)
+            // As planned, because how the person felt then no longer counts. Only a day with pain asked for rest.
+            if log.feeling(on: day) != .pain { made += all.filter { !isDone($0) && ($0.activity == .run || !since.contains($0.activity)) } }
+            // What moved on from here to a later day still makes it a day with a run.
+            let movedOn = log.moves.filter { $0.value.from == day && $0.value.to > day }.compactMap { plan.session(id: $0.key) }
+            let kinds = (all + movedOn).map(\.activity)
+            if kinds.contains(.run) { break }
+            since.formUnion(kinds)
+        }
+        return made
+    }
+
+    public func isMissed(_ session: Session) -> Bool { missed.contains { $0.id == session.id } }
+
+    /// `nil` when a session can't be done today: a run was planned since, it's the race, or pain rules today out.
+    public func offerToday(_ session: Session) -> TodayOffer? {
+        if isMissed(session) { return offerLate(session) }
         guard session.day > today, today < plan.raceDay, !session.isRace, !isDone(session), log.feeling(on: today) != .pain else { return nil }
-        // Two sessions of a kind change places within a week, so the week keeps its distance. The last days before the race stay light.
+        // Two sessions of a kind change places within a week, so the week keeps its distance. A late one stays, because it's not worth
+        // moving any further. The last days before the race stay light.
         let swapped = session.day.monday == today.monday && plan.raceDay - session.day > 6
-            ? planned(on: today).filter { $0.activity == session.activity && !isDone($0) } : []
+            ? planned(on: today).filter { $0.activity == session.activity && !isDone($0) && !isLate($0) } : []
         let move = Move(from: session.day, to: today, swapped: swapped.map(\.id))
         var next = self
         next.log.move(session.id, move)
@@ -113,8 +139,19 @@ extension Trainer {
         } else if after.isEmpty {
             text = "\(day) becomes a rest day. " + text
         }
-        return BringForward(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session) ?? next.caution(swapped, on: session.day),
-                            today: next.sessions(on: today).map { $0.line(format) }, after: after.isEmpty ? [.rest] : after.map { $0.line(format) })
+        return TodayOffer(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session) ?? next.caution(swapped, on: session.day),
+                          today: next.sessions(on: today).map { $0.line(format) }, after: after.isEmpty ? [.rest] : after.map { $0.line(format) })
+    }
+
+    private func isLate(_ session: Session) -> Bool { movedFrom(session).map { $0 < session.day } ?? false }
+
+    /// Nothing makes room for a late session, so whatever today has stays too.
+    private func offerLate(_ session: Session) -> TodayOffer {
+        let move = Move(from: session.day, to: today)
+        var next = self
+        next.log.move(session.id, move)
+        return TodayOffer(move: move, text: "A little late is fine. Everything else stays as planned. If you do not get to it today, it goes back to \(session.day.text(.weekday)).",
+                          caution: next.caution(session), today: next.sessions(on: today).map { $0.line(format) }, after: [])
     }
 
     /// The best reason against doing a session today, once it's there.
@@ -126,7 +163,9 @@ extension Trainer {
         guard session.activity == .run else { return nil }
         if let complaint = openComplaint { return complaint }
         if let other = sessions(on: today).first(where: { $0.activity == .run && $0.id != session.id }) {
-            return isDone(other) ? "You have already run today. I would leave this one for another day." : "That makes two runs today. I would do only one of them."
+            if isDone(other) { return "You have already run today. I would leave this one " + (session.day < today ? "out." : "for another day.") }
+            if other.role.isKey, !session.role.isKey { return "\(other.title) is today too, and it matters more. I would do only that one." }
+            return "That makes two runs today. I would do only one of them."
         }
         let recent = log.workouts.values.filter { $0.activity == .run && $0.day > today - 28 }.compactMap(\.km)
         let longest = (plan.week(week).joined().compactMap(\.km) + recent).max() ?? 0

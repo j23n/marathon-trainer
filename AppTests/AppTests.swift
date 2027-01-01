@@ -70,6 +70,23 @@ struct AppModelTests {
         #expect(again.trainer?.sessions(on: start + 1).first == run)
     }
 
+    @Test func aMissedRunIsDoneLate() throws {
+        let place = try Place()
+        var made = settings()
+        made.sendRunsToWatch = true
+        try place.storage.save(.init(settings: made, log: TrainingLog()))
+        let model = place.model(on: start + 2)
+        let run = try #require(model.trainer?.sessions(on: start + 1).first)
+        #expect(model.isOnWatch(run))
+        model.shownDay = start + 1
+        model.doToday(run)
+        #expect(model.shownDay == start + 2)
+        #expect(model.trainer?.session(id: run.id)?.day == start + 2)
+        #expect(place.model(on: start + 2).trainer?.session(id: run.id)?.day == start + 2)
+        // Wednesday has a run of its own, so on Thursday it's gone from the Watch.
+        #expect(!place.model(on: start + 3).isOnWatch(run))
+    }
+
     @Test func aNewPlanKeepsTheOldFile() throws {
         let place = try Place()
         let model = place.model()

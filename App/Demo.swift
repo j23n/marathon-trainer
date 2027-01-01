@@ -6,7 +6,7 @@ import TrainerCore
 /// for an empty app, with `-backup` for one that finds a plan in iCloud.
 /// `-finished` shows the race's page on a day after it, and `-settings` opens the settings. `-step 2` starts the setup at its third page.
 /// `-beginner` makes it a plan without a target. `-ran 60` makes every run 60% of its planned distance. `-done` finishes the day's sessions too.
-/// `-run` opens the day's run, and `-review` the page after it, which needs `-done`. `-end` shows the end of the settings and the setup's pages.
+/// `-missed` leaves the day before open. `-run` opens the day's run, and `-review` the page after it, which needs `-done`. `-end` shows the end of the settings and the setup's pages.
 /// Nothing is read from or written to Health, the Watch or reminders.
 enum Demo {
     static func model() -> AppModel? {
@@ -62,6 +62,7 @@ enum Demo {
             // The plan follows the runs before each day, as it does in real life.
             let trainer = Trainer(settings, log: log, today: start + day)
             for (place, session) in trainer.sessions(on: start + day).enumerated() {
+                if day == offset - 1, arguments.contains("-missed") { continue }
                 // Skips about a third of the strength and core work.
                 if session.activity == .strength || session.activity == .core, (day + place) % 3 == 0 { continue }
                 var done = Completion(session)

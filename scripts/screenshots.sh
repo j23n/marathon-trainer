@@ -23,6 +23,7 @@ picture() {
 # The first launch is slow, so its picture is taken again below.
 picture today -demo 57; sleep 10
 picture today -demo 57
+picture missed -demo 58 -missed
 picture easy-run -demo 58 -run
 picture easy-run-review -demo 58 -done -review
 picture threshold-run -demo 85 -run

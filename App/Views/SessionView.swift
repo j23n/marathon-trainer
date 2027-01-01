@@ -14,7 +14,7 @@ struct SessionView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     SkyHeader(mood: session.isRace ? .medal : Mood(session.activity), small: session.activity.name + ", " + session.day.text(.full),
-                              title: session.title, text: session.summary(trainer.format) ?? "")
+                              title: session.title, text: [session.summary(trainer.format), session.movedText].compactMap(\.self).joined(separator: "\n"))
                     VStack(alignment: .leading, spacing: 14) {
                         if let run = trainer.workout(for: session) {
                             VStack(alignment: .leading, spacing: 10) {
@@ -71,11 +71,11 @@ struct SessionView: View {
 
     @ViewBuilder private func actions(_ session: Session, _ trainer: Trainer) -> some View {
         let done = trainer.isDone(session)
-        if !done, session.day >= trainer.today { watchButton(session, trainer) }
-        if trainer.bringForward(session) != nil {
+        if !done, session.day >= trainer.today || model.isOnWatch(session) { watchButton(session, trainer) }
+        if trainer.offerToday(session) != nil {
             Button("Do this today") { doToday(session) }.buttonStyle(.side)
         }
-        if let day = trainer.broughtForward(session) {
+        if let day = trainer.movedFrom(session) {
             PutBackButton(session: session, day: day, today: trainer.today)
         }
         if session.day <= trainer.today || done {
@@ -107,12 +107,13 @@ struct SessionView: View {
             Label(sent ? "On your Apple Watch" : "Send to Apple Watch", systemImage: sent ? "checkmark" : "applewatch")
         }
         .buttonStyle(MainButton(color: sent ? Theme.ink : Theme.green))
-        .disabled(isSending || !model.canSend(session) || !WatchRuns.isSupported && !sent)
+        .disabled(isSending || !sent && (!model.canSend(session) || !WatchRuns.isSupported))
         .allowsHitTesting(!sent)
         Text(watchNote(session, sent)).font(.footnote).foregroundStyle(Theme.faint).frame(maxWidth: .infinity).multilineTextAlignment(.center)
     }
 
     private func watchNote(_ session: Session, _ sent: Bool) -> String {
+        if sent, session.day < model.today { return "Still in the Workout app on your Watch today, with the earlier workouts. Start it there, and it counts for today." }
         if sent { return "Open the Workout app on your Watch. The run is waiting there." }
         if !WatchRuns.isSupported { return "This needs an iPhone with a paired Apple Watch." }
         if model.watchAccess == .declined { return "Your Watch did not get the run, because access is off. Turn it on in Settings, under Privacy & Security, Workouts." }

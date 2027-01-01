@@ -106,6 +106,9 @@ public struct Trainer: Sendable {
         if log.feeling(on: day) == .pain { return "No running or strength today. If the pain has not settled in two or three days, see a physio or doctor." }
         if day < plan.start { return today < plan.start ? "Until then, keep your current routine." : "Nothing was planned yet." }
         if day > plan.raceDay { return "The plan is finished. Walk, sleep and eat well this week." }
+        if day < today, let moved = plan.sessions(on: day).first(where: { (self.day(of: $0.id) ?? day) > day }), let to = self.day(of: moved.id) {
+            return "\(moved.title) moved to \(to.text(to - day > 6 ? .full : .weekday))."
+        }
         if day == plan.start { return "No training today. If you would rather begin right away, open a later session and do it today." }
         return "No training today. Your body adapts to the work while you rest, so this day is part of the plan."
     }
@@ -180,6 +183,14 @@ public struct Trainer: Sendable {
         var used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
         for workout in workouts.sorted(by: { ($0.day, $0.id.uuidString) < ($1.day, $1.id.uuidString) }) where !used.contains(workout.id) {
             guard workout.day >= firstDay || workout.sessionID != nil, workout.day <= today else { continue }
+            if let id = workout.sessionID, let done = log.completions[id], done.workoutID == nil, done.activity == workout.activity {
+                // Ticked off by hand before its recording arrived, which also knows the day it was done.
+                if workout.day != done.day, log.moves[id]?.to != workout.day { log.moves[id] = Move(from: done.day, to: workout.day) }
+                log.completions[id]?.workoutID = workout.id
+                log.completions[id]?.day = workout.day
+                used.insert(workout.id)
+                continue
+            }
             let named = workout.sessionID.flatMap { session(id: $0) }.flatMap { isDone($0) || $0.activity != workout.activity ? nil : $0 }
             guard var match = named ?? candidate(for: workout) else { continue }
             if match.day != workout.day {
@@ -199,13 +210,16 @@ public struct Trainer: Sendable {
         let then = workout.day == today ? self : Trainer(settings, log: log, today: workout.day)
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
         let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
+        // On a day without one of its kind, done or not, it's the missed one, done late.
+        let isExtra = then.planned(on: workout.day).contains { $0.activity == workout.activity }
+        let late = isExtra ? [] : then.missed.filter { $0.activity == workout.activity }
         guard workout.activity == .run else {
             // Strength, core and yoga have no length of their own, but a few seconds were a mistake.
-            return workout.seconds >= 300 ? open.first : nil
+            return workout.seconds >= 300 ? open.first ?? late.first : nil
         }
         guard let km = workout.km else { return nil }
         // Running for the bus shouldn't count as the long run.
-        return open.first { km >= ($0.km ?? 0) * 0.5 }
+        return (open.isEmpty ? late : open).first { km >= ($0.km ?? 0) * 0.5 }
     }
 
     /// Gives runs that were ticked by hand the recording that arrived later.
