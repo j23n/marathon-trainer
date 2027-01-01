@@ -105,8 +105,12 @@ extension Trainer {
         var made: [Session] = [], since = Set(planned(on: today).map(\.activity))
         // A second run is the person's choice, with a caution. Strength, core and yoga are over once the next one of their kind came.
         for back in 1 ... 7 {
-            made += sessions(on: today - back).filter { !isDone($0) && ($0.activity == .run || !since.contains($0.activity)) }
-            let kinds = planned(on: today - back).map(\.activity)
+            let day = today - back, all = planned(on: day)
+            // As planned, because how the person felt then no longer counts. Only a day with pain asked for rest.
+            if log.feeling(on: day) != .pain { made += all.filter { !isDone($0) && ($0.activity == .run || !since.contains($0.activity)) } }
+            // What moved on from here to a later day still makes it a day with a run.
+            let movedOn = log.moves.filter { $0.value.from == day && $0.value.to > day }.compactMap { plan.session(id: $0.key) }
+            let kinds = (all + movedOn).map(\.activity)
             if kinds.contains(.run) { break }
             since.formUnion(kinds)
         }
@@ -119,9 +123,10 @@ extension Trainer {
     public func offerToday(_ session: Session) -> TodayOffer? {
         if isMissed(session) { return offerLate(session) }
         guard session.day > today, today < plan.raceDay, !session.isRace, !isDone(session), log.feeling(on: today) != .pain else { return nil }
-        // Two sessions of a kind change places within a week, so the week keeps its distance. The last days before the race stay light.
+        // Two sessions of a kind change places within a week, so the week keeps its distance. A late one stays, because it's not worth
+        // moving any further. The last days before the race stay light.
         let swapped = session.day.monday == today.monday && plan.raceDay - session.day > 6
-            ? planned(on: today).filter { $0.activity == session.activity && !isDone($0) } : []
+            ? planned(on: today).filter { $0.activity == session.activity && !isDone($0) && !isLate($0) } : []
         let move = Move(from: session.day, to: today, swapped: swapped.map(\.id))
         var next = self
         next.log.move(session.id, move)
@@ -137,6 +142,8 @@ extension Trainer {
         return TodayOffer(move: move, text: text + " If you do not get to it today, it goes back to \(day).", caution: next.caution(session) ?? next.caution(swapped, on: session.day),
                           today: next.sessions(on: today).map { $0.line(format) }, after: after.isEmpty ? [.rest] : after.map { $0.line(format) })
     }
+
+    private func isLate(_ session: Session) -> Bool { movedFrom(session).map { $0 < session.day } ?? false }
 
     /// Nothing makes room for a late session, so whatever today has stays too.
     private func offerLate(_ session: Session) -> TodayOffer {

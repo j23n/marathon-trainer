@@ -183,6 +183,14 @@ public struct Trainer: Sendable {
         var used = Set(log.completions.values.compactMap(\.workoutID)).union(log.ignored)
         for workout in workouts.sorted(by: { ($0.day, $0.id.uuidString) < ($1.day, $1.id.uuidString) }) where !used.contains(workout.id) {
             guard workout.day >= firstDay || workout.sessionID != nil, workout.day <= today else { continue }
+            if let id = workout.sessionID, let done = log.completions[id], done.workoutID == nil, done.activity == workout.activity {
+                // Ticked off by hand before its recording arrived, which also knows the day it was done.
+                if workout.day != done.day, log.moves[id]?.to != workout.day { log.moves[id] = Move(from: done.day, to: workout.day) }
+                log.completions[id]?.workoutID = workout.id
+                log.completions[id]?.day = workout.day
+                used.insert(workout.id)
+                continue
+            }
             let named = workout.sessionID.flatMap { session(id: $0) }.flatMap { isDone($0) || $0.activity != workout.activity ? nil : $0 }
             guard var match = named ?? candidate(for: workout) else { continue }
             if match.day != workout.day {
@@ -202,9 +210,9 @@ public struct Trainer: Sendable {
         let then = workout.day == today ? self : Trainer(settings, log: log, today: workout.day)
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
         let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
-        // With nothing else for it to be, it's the missed session of its kind, done late.
-        let waits = log.completions.values.contains { $0.workoutID == nil && $0.activity == workout.activity && $0.day == workout.day }
-        let late = waits ? [] : then.missed.filter { $0.activity == workout.activity }
+        // On a day without one of its kind, done or not, it's the missed one, done late.
+        let isExtra = then.planned(on: workout.day).contains { $0.activity == workout.activity }
+        let late = isExtra ? [] : then.missed.filter { $0.activity == workout.activity }
         guard workout.activity == .run else {
             // Strength, core and yoga have no length of their own, but a few seconds were a mistake.
             return workout.seconds >= 300 ? open.first ?? late.first : nil

@@ -70,7 +70,7 @@ What was left open can still be done through the day of the next planned run. Af
 
 - **In the app:** Today lists it with "Do today". Nothing else moves, and when today has a run too, the app advises doing only one.
 - **On the Watch:** a missed run stays in the Workout app for as long, under the day it was planned for. Started there, it counts for the day it was done, without opening the iPhone.
-- **Any other recording:** one that fits no session of its own day counts as the missed session of the same kind, while that is still offered. This is how strength, core and yoga are done late from the Watch.
+- **Any other recording:** on a day without a session of its kind, it counts as the missed one of that kind, while that is still offered. This is how strength, core and yoga are done late from the Watch.
 
 ## The widgets
 

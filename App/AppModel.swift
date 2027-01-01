@@ -483,7 +483,8 @@ final class AppModel {
             guard !Task.isCancelled, let trainer else { return }
             let time = Calendar.current.dateComponents([.hour, .minute], from: now)
             await notifications.replace(with: trainer.reminders(days: Notifications.days, minutes: (time.hour ?? 0) * 60 + (time.minute ?? 0)))
-            let runs = (trainer.missed + (0 ... 6).flatMap { trainer.sessions(on: today + $0) }).filter { $0.activity == .run && isOnWatch($0) && !trainer.isDone($0) }
+            // A missed run stays as it was on its own day, so the Watch keeps the one it has.
+            let runs = (trainer.missed.compactMap { trainer.session(id: $0.id) } + (0 ... 6).flatMap { trainer.sessions(on: today + $0) }).filter { $0.activity == .run && isOnWatch($0) && !trainer.isDone($0) }
             let sent = await watch.update(runs, minutes: trainer.settings.reminders.morning)
             // Remembered for when the run comes back from Apple Health.
             if var next = self.trainer, !sent.isEmpty, sent.contains(where: { next.log.watchRuns[$0.key] != $0.value }) {

@@ -309,6 +309,63 @@ struct LateTests {
         #expect(!done.missed.contains { $0.activity == .run })
     }
 
+    @Test func doingOneLateBringsNoOlderOneBack() {
+        // Tuesday's and Wednesday's runs were missed.
+        var coach = trainer(day: 3)
+        coach.bring(2)
+        #expect(!coach.missed.contains { $0.activity == .run })
+        coach.finish(coach.run(3))
+        #expect(!coach.missed.contains { $0.activity == .run })
+    }
+
+    @Test func aLaterRunDoesNotPushALateOneAhead() throws {
+        var coach = trainer(day: 2)
+        coach.bring(1)
+        let friday = coach.run(4), offer = try #require(coach.offerToday(friday))
+        #expect(offer.move.swapped == ["0-2-e"])
+        coach.log.move(friday.id, offer.move)
+        #expect(coach.day(of: "0-1-q") == start + 2)
+    }
+
+    @Test func anExtraRunOnADayWithItsOwnIsNotTheMissedOne() {
+        for first in [3.2, 9] {
+            var coach = trainer(day: 2)
+            _ = coach.take([recorded(2, km: first)])
+            _ = coach.take(Array(coach.log.workouts.values) + [recorded(2, km: 12.2 - first)])
+            #expect(coach.log.completions.keys.sorted() == ["0-2-e"])
+        }
+    }
+
+    @Test func aRunTickedByHandTakesItsOwnRecording() {
+        var coach = trainer(day: 2)
+        coach.finish(coach.run(1))
+        coach.log.completions["0-1-q"]?.effort = 7
+        let run = recorded(2, km: 6, id: "0-1-q")
+        _ = coach.take([run])
+        #expect(coach.log.completions.keys.sorted() == ["0-1-q"])
+        let done = coach.log.completions["0-1-q"]
+        #expect(done?.workoutID == run.id && done?.day == start + 2 && done?.effort == 7)
+        #expect(coach.roles(2).contains(.quality) && !coach.roles(1).contains(.quality))
+    }
+
+    @Test func whatIsListedIsWhatTodayGets() throws {
+        for feeling in [Feeling.tired, .ache, .short] {
+            for day in 0 ..< 14 {
+                var coach = trainer(day: day + 1)
+                coach.log.feelings[start.number + day] = feeling
+                for session in coach.missed {
+                    let offer = try #require(coach.offerToday(session))
+                    #expect(offer.today.contains(session.line(coach.format)))
+                    #expect(session.activity == session.role.activity)
+                }
+            }
+        }
+        // A day with pain asked for rest, so nothing was missed.
+        var sore = trainer(day: 2)
+        sore.log.feelings = [start.number + 1: .pain]
+        #expect(sore.missed.isEmpty)
+    }
+
     @Test func notWithPainNorRightBeforeTheRace() {
         var sore = trainer(day: 2)
         sore.log.feelings[start.number + 2] = .pain
