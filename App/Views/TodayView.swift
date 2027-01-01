@@ -376,7 +376,7 @@ private struct SessionRow: View {
     }
 }
 
-/// What was left open yesterday, to do it today after all. Only runs have a page of their own.
+/// What was left open on the days before, to do it today after all. Only runs have a page of their own.
 private struct MissedCard: View {
     let trainer: Trainer
     let open: (Session) -> Void
@@ -384,10 +384,10 @@ private struct MissedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Still open from yesterday").font(.headline)
+            Text("Still open").font(.headline)
             ForEach(trainer.missed) { session in
                 HStack(spacing: 12) {
-                    let label = SessionLabel(session: session, trainer: trainer)
+                    let label = SessionLabel(session: session, trainer: trainer, note: "From " + (session.day == trainer.today - 1 ? "yesterday" : session.day.text(.weekday)))
                     if session.activity == .run { Button { open(session) } label: { label }.buttonStyle(.plain) } else { label }
                     Button("Do today") { doToday(session) }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.green).frame(minHeight: 44)
                         .accessibilityLabel("Do \(session.title) today")
@@ -402,6 +402,8 @@ private struct MissedCard: View {
 private struct SessionLabel: View {
     let session: Session
     let trainer: Trainer
+    /// Said in place of where the session was moved from.
+    var note: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -409,7 +411,7 @@ private struct SessionLabel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.title).font(.body.weight(.semibold))
                 if let summary = session.summary(trainer.format) { Text(summary).font(.footnote).foregroundStyle(Theme.faint) }
-                if let moved = session.movedText { Text(moved).font(.footnote).foregroundStyle(Theme.faint) }
+                if let note = note ?? session.movedText { Text(note).font(.footnote).foregroundStyle(Theme.faint) }
             }
             Spacer(minLength: 0)
         }

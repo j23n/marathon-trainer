@@ -70,7 +70,7 @@ struct AppModelTests {
         #expect(again.trainer?.sessions(on: start + 1).first == run)
     }
 
-    @Test func aMissedRunIsDoneADayLate() throws {
+    @Test func aMissedRunIsDoneLate() throws {
         let place = try Place()
         var made = settings()
         made.sendRunsToWatch = true
@@ -83,7 +83,7 @@ struct AppModelTests {
         #expect(model.shownDay == start + 2)
         #expect(model.trainer?.session(id: run.id)?.day == start + 2)
         #expect(place.model(on: start + 2).trainer?.session(id: run.id)?.day == start + 2)
-        // Two days later it's gone from the Watch.
+        // Wednesday has a run of its own, so on Thursday it's gone from the Watch.
         #expect(!place.model(on: start + 3).isOnWatch(run))
     }
 

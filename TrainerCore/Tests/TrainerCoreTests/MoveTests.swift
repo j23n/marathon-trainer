@@ -203,7 +203,7 @@ struct MoveTests {
     }
 }
 
-/// Tuesday's hills and Wednesday's strength, left open and done the day after.
+/// Tuesday's hills and Wednesday's strength, left open and done late.
 struct LateTests {
     private func recorded(_ day: Int, _ activity: Activity = .run, km: Double? = nil, id: String? = nil) -> RecordedWorkout {
         RecordedWorkout(id: UUID(), activity: activity, day: start + day, seconds: 2400, km: km, sessionID: id)
@@ -215,7 +215,7 @@ struct LateTests {
         #expect(coach.missed.contains(hills))
         let offer = try #require(coach.offerToday(hills))
         #expect(offer.move == Move(from: start + 1, to: start + 2))
-        #expect(offer.text.hasPrefix("A day late is fine."))
+        #expect(offer.text.hasPrefix("A little late is fine."))
         #expect(offer.caution == "That makes two runs today. I would do only one of them.")
         coach.bring(1)
         let moved = try #require(coach.session(id: hills.id))
@@ -244,7 +244,7 @@ struct LateTests {
         #expect(later.log.completions["0-1-q"]?.day == start + 2)
     }
 
-    @Test func aRunOnADayWithoutOneIsYesterdays() {
+    @Test func aRunOnADayWithoutOneIsTheMissedOne() {
         // Friday's steady run, on Saturday.
         var coach = trainer(day: 5)
         #expect(coach.take([recorded(5, km: 7)]) == ["0-4-g"])
@@ -282,12 +282,28 @@ struct LateTests {
     @Test func noSecondStrengthCoreOrYoga() {
         for day in 1 ..< 40 {
             let coach = trainer(day: day), todays = coach.sessions(on: start + day).map(\.activity)
-            #expect(coach.missed.allSatisfy { $0.day == start + day - 1 && ($0.activity == .run || !todays.contains($0.activity)) })
+            #expect(coach.missed.allSatisfy { $0.day < coach.today && ($0.activity == .run || !todays.contains($0.activity)) })
         }
     }
 
-    @Test func onlyADayLate() {
-        #expect(trainer(day: 3).offerToday(trainer(day: 3).run(1)) == nil)
+    @Test func itIsOfferedThroughTheDayOfTheNextRun() {
+        // Runs are on Tuesday, Wednesday, Friday and Sunday.
+        func days(_ run: Int) -> [Int] { (run + 1 ... run + 6).filter { trainer(day: $0).offer(run) != nil } }
+        #expect(days(1) == [2])
+        #expect(days(2) == [3, 4])
+        #expect(days(4) == [5, 6])
+        #expect(days(6) == [7, 8])
+        // From the Watch too, and by a recording on a day without a run.
+        var sunday = trainer(day: 6), thursday = trainer(day: 3)
+        #expect(sunday.take([recorded(6, km: 7, id: "0-4-g")]) == ["0-4-g"])
+        #expect(sunday.log.completions["0-4-g"]?.day == start + 6)
+        #expect(thursday.take([recorded(3, km: 6)]) == ["0-2-e"])
+        // Moved to Saturday and not done there either, it's still offered on Sunday.
+        var saturday = trainer(day: 5)
+        saturday.bring(4)
+        #expect(saturday.later(6).offer(4) != nil)
+        #expect(saturday.later(7).offer(4) == nil)
+
         var done = trainer(day: 2)
         done.finish(done.run(1))
         #expect(!done.missed.contains { $0.activity == .run })

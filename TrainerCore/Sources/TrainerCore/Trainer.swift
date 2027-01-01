@@ -202,7 +202,7 @@ public struct Trainer: Sendable {
         let then = workout.day == today ? self : Trainer(settings, log: log, today: workout.day)
         // A session ticked by hand takes the recording that belongs to it only through `attach`.
         let open = then.sessions(on: workout.day).filter { !isDone($0) && $0.activity == workout.activity }
-        // With nothing else for it to be, it's yesterday's session a day late.
+        // With nothing else for it to be, it's the missed session of its kind, done late.
         let waits = log.completions.values.contains { $0.workoutID == nil && $0.activity == workout.activity && $0.day == workout.day }
         let late = waits ? [] : then.missed.filter { $0.activity == workout.activity }
         guard workout.activity == .run else {

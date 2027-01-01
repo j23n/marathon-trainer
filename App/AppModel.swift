@@ -162,7 +162,7 @@ final class AppModel {
 
     func setFeeling(_ feeling: Feeling, on day: Day) { change { _, log in log.feelings[day.number] = feeling } }
 
-    /// Moves a later session, or one missed yesterday, to today, and shows today.
+    /// Moves a later session, or a missed one, to today, and shows today.
     func doToday(_ session: Session) {
         guard let offer = trainer?.offerToday(session) else { return }
         change { _, log in log.move(session.id, offer.move) }
@@ -468,7 +468,7 @@ final class AppModel {
 
     func isOnWatch(_ session: Session) -> Bool {
         guard let trainer else { return false }
-        // A run missed yesterday stays there, under its own day, so it can be started late without the iPhone.
+        // A missed run stays there, under its own day, so it can be started late without the iPhone.
         return (canSend(session) || trainer.isMissed(session)) && (trainer.settings.sendRunsToWatch || trainer.log.sent.contains(session.id))
     }
 
