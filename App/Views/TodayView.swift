@@ -96,6 +96,8 @@ struct TodayView: View {
                     }
                     .note()
                 }
+                // Above today's sessions, because below them it's off the screen.
+                if day == trainer.today, !trainer.missed.isEmpty { MissedCard(trainer: trainer, open: { path.append($0.id) }, doToday: doToday) }
                 if let first = sessions.first {
                     HeroCard(session: first, trainer: trainer, open: { path.append(first.id) }, rate: { sheet = .review(first.id) }, doToday: { doToday(first) })
                     ForEach(sessions.dropFirst()) { session in
@@ -112,7 +114,6 @@ struct TodayView: View {
                     .card()
                 }
                 if day == trainer.today {
-                    if !trainer.missed.isEmpty { MissedCard(trainer: trainer, open: { path.append($0.id) }, doToday: doToday) }
                     if let body = model.body, trainer.stage != .waiting { BodyCard(report: body, trainer: trainer) }
                     checkIn(trainer, day)
                 }
